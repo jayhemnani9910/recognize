@@ -34,4 +34,4 @@ for i, m in enumerate(masks):
 
 ax.axis("off")
 plt.savefig("data/output_masks.png", dpi=100)
-print("saved → data/output_masks.png")
+print("saved -> data/output_masks.png")
