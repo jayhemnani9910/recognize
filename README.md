@@ -17,7 +17,7 @@ The weights are gated. Request access on the [facebook/sam3](https://huggingface
 Put an image at `data/image.jpeg` (`data/` is gitignored), then:
 
 ```
-python run_sam3_image.py   # prints the mask count and box shape for the prompt "person"
+python run_sam3_image.py   # prints the mask count, then the score and box of each match for "person"
 python viz_sam3_image.py   # overlays the masks on the image and saves data/output_masks.png
 ```
 

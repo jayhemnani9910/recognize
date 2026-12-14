@@ -68,6 +68,8 @@ def test_run_prints_counts(workdir, capsys):
     out = capsys.readouterr().out
     assert "masks: 2" in out
     assert "boxes: torch.Size([2, 4])" in out
+    assert "0: score 0.90  box (2, 2, 12, 18)" in out
+    assert "1: score 0.80  box (25, 4, 35, 16)" in out
 
 
 def test_viz_colors_only_the_masks(workdir):

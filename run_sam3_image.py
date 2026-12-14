@@ -30,3 +30,8 @@ scores = output["scores"]
 
 print("masks:", len(masks))
 print("boxes:", boxes.shape)
+
+# one line per detection: score and box (x0, y0, x1, y1 in pixels)
+for i, (score, box) in enumerate(zip(scores, boxes)):
+    x0, y0, x1, y1 = (round(v) for v in box.tolist())
+    print(f"{i}: score {score.item():.2f}  box ({x0}, {y0}, {x1}, {y1})")
