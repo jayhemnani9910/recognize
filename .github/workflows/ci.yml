@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -13,8 +16,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff==0.17.7
-      - run: ruff check run_sam3_image.py viz_sam3_image.py
-      - run: ruff format --check run_sam3_image.py viz_sam3_image.py
+      - run: ruff check .
+      - run: ruff format --check .
 
   imports:
     # SAM 3 needs CUDA and gated weights, so CI can't run the model.

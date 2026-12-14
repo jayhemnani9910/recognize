@@ -1,0 +1,2 @@
+# sam3/ is the upstream submodule and models/ holds files copied from Hugging Face.
+extend-exclude = ["sam3", "models"]

@@ -17,8 +17,8 @@ CI runs ruff, checks that the install resolves and the imports load, and runs th
 
 ```
 pip install ruff==0.17.7
-ruff check run_sam3_image.py viz_sam3_image.py
-ruff format --check run_sam3_image.py viz_sam3_image.py
+ruff check .
+ruff format --check .
 pip install pytest
 pytest
 ```
