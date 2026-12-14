@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 - Imports sorted and the two scripts formatted with ruff.
+- `viz_sam3_image.py` colored the whole image for every mask, which hid the photo. It now colors only the masked pixels, one color per mask.
 
 ### Removed
 - The GitHub Pages workflow, which never succeeded.

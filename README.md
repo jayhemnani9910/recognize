@@ -30,7 +30,7 @@ Both scripts do the same four things:
 1. `build_sam3_image_model()` builds SAM 3 and pulls the checkpoint from Hugging Face.
 2. `Sam3Processor.set_image()` encodes the image once.
 3. `set_text_prompt()` finds every instance of the phrase and returns `masks`, `boxes` and `scores`. Detections under the processor's 0.5 confidence threshold are dropped.
-4. `run_sam3_image.py` prints the result. `viz_sam3_image.py` draws each mask at 40% opacity with matplotlib.
+4. `run_sam3_image.py` prints the result. `viz_sam3_image.py` draws each mask in its own color at 40% opacity with matplotlib.
 
 `sam3/` is a git submodule of [facebookresearch/sam3](https://github.com/facebookresearch/sam3), pinned at `84cc43b`. Its own `pyproject.toml` leaves out torch, torchvision, einops, decord, pycocotools and psutil, which is why the install line lists them.
 

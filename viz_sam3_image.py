@@ -1,4 +1,5 @@
 import matplotlib.pyplot as plt
+import numpy as np
 import torch
 from PIL import Image
 from sam3.model.sam3_image_processor import Sam3Processor
@@ -20,9 +21,13 @@ masks = out["masks"]
 fig, ax = plt.subplots()
 ax.imshow(img)
 
-for m in masks:
-    mask = m.squeeze().cpu().numpy()  # (H, W)
-    ax.imshow(mask, alpha=0.4)
+# Color only the masked pixels, so the photo stays visible around each mask.
+colors = plt.cm.tab10.colors
+for i, m in enumerate(masks):
+    mask = m.squeeze().cpu().numpy()  # (H, W) bool
+    overlay = np.zeros((*mask.shape, 4))
+    overlay[mask] = (*colors[i % len(colors)], 0.4)
+    ax.imshow(overlay)
 
 ax.axis("off")
 plt.tight_layout()
