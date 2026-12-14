@@ -57,3 +57,4 @@ Thumbs.db
 # /audit outputs
 graphify-out/
 .audit/
+.proj/
