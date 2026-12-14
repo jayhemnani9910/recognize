@@ -1,3 +1,5 @@
+import argparse
+
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
@@ -5,16 +7,21 @@ from PIL import Image
 from sam3.model.sam3_image_processor import Sam3Processor
 from sam3.model_builder import build_sam3_image_model
 
+parser = argparse.ArgumentParser(description="Overlay SAM 3 masks for a text prompt.")
+parser.add_argument("--image", default="data/image.jpeg", help="image to segment")
+parser.add_argument("--prompt", default="person", help="what to find, like dog")
+args = parser.parse_args()
+
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
 model = build_sam3_image_model().to(device)
 processor = Sam3Processor(model, device=device)
 
-img = Image.open("data/image.jpeg").convert("RGB")
+img = Image.open(args.image).convert("RGB")
 
 state = processor.set_image(image=img)
 
-out = processor.set_text_prompt(state=state, prompt="person")
+out = processor.set_text_prompt(state=state, prompt=args.prompt)
 
 masks = out["masks"]
 

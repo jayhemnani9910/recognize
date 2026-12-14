@@ -1,7 +1,16 @@
+import argparse
+
 import torch
 from PIL import Image
 from sam3.model.sam3_image_processor import Sam3Processor
 from sam3.model_builder import build_sam3_image_model
+
+parser = argparse.ArgumentParser(
+    description="Print SAM 3 detections for a text prompt."
+)
+parser.add_argument("--image", default="data/image.jpeg", help="image to segment")
+parser.add_argument("--prompt", default="person", help="what to find, like dog")
+args = parser.parse_args()
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -13,7 +22,7 @@ model.to(device)
 processor = Sam3Processor(model, device=device)
 
 # load image
-img = Image.open("data/image.jpeg").convert("RGB")
+img = Image.open(args.image).convert("RGB")
 
 # set image state
 state = processor.set_image(img)
@@ -21,7 +30,7 @@ state = processor.set_image(img)
 # text prompt
 output = processor.set_text_prompt(
     state=state,
-    prompt="person",
+    prompt=args.prompt,
 )
 
 masks = output["masks"]

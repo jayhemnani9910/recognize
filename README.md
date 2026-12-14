@@ -21,7 +21,11 @@ python run_sam3_image.py   # prints the mask count, then the score and box of ea
 python viz_sam3_image.py   # overlays the masks on the image and saves data/output_masks.png
 ```
 
-The prompt is the `prompt="person"` line in each script. Change it to any short phrase, like "dog" or "red car".
+Both scripts take `--image` and `--prompt`. The prompt can be any short phrase:
+
+```
+python run_sam3_image.py --image photos/street.jpg --prompt "red car"
+```
 
 ## How it works
 

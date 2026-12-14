@@ -56,10 +56,12 @@ def workdir(tmp_path, monkeypatch):
     (tmp_path / "data").mkdir()
     Image.new("RGB", (W, H), PHOTO).save(tmp_path / "data" / "image.jpeg", quality=100)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
     return tmp_path
 
 
-def run(script):
+def run(script, *args):
+    sys.argv = [script, *args]
     runpy.run_path(str(ROOT / script), run_name="__main__")
 
 
@@ -70,6 +72,22 @@ def test_run_prints_counts(workdir, capsys):
     assert "boxes: torch.Size([2, 4])" in out
     assert "0: score 0.90  box (2, 2, 12, 18)" in out
     assert "1: score 0.80  box (25, 4, 35, 16)" in out
+
+
+def test_run_takes_image_and_prompt(workdir, capsys, monkeypatch):
+    prompts = []
+    real = FakeProcessor.set_text_prompt
+
+    def spy(self, prompt, state):
+        prompts.append(prompt)
+        return real(self, prompt, state)
+
+    monkeypatch.setattr(FakeProcessor, "set_text_prompt", spy)
+    other = workdir / "other.png"
+    Image.new("RGB", (W, H), PHOTO).save(other)
+    run("run_sam3_image.py", "--image", str(other), "--prompt", "dog")
+    assert prompts == ["dog"]
+    assert "masks: 2" in capsys.readouterr().out
 
 
 def test_viz_colors_only_the_masks(workdir):
