@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `sam3` as a git submodule of facebookresearch/sam3.
 - Config, tokenizer files and license from the facebook/sam3 Hugging Face repo under `models/facebook-sam3/`.
 - CI: ruff lint and format checks, plus an install and import check.
+- Tests that run both scripts on CPU against a fake SAM 3, so contributors can check changes without a GPU or the gated weights.
 - CONTRIBUTING.md, issue templates and a PR template.
 
 ### Changed

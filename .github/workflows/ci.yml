@@ -18,7 +18,8 @@ jobs:
 
   imports:
     # SAM 3 needs CUDA and gated weights, so CI can't run the model.
-    # This checks that the install resolves and the scripts' imports load.
+    # This checks that the install resolves and the scripts' imports load,
+    # then runs the tests against a fake SAM 3.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -28,5 +29,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-      - run: pip install triton einops decord pycocotools psutil matplotlib -e ./sam3
+      - run: pip install triton einops decord pycocotools psutil matplotlib pytest -e ./sam3
       - run: python -c "from sam3.model_builder import build_sam3_image_model; from sam3.model.sam3_image_processor import Sam3Processor; import matplotlib.pyplot"
+      - run: pytest
+        env:
+          MPLBACKEND: Agg

@@ -13,15 +13,19 @@ If you cloned without `--recursive`, run `git submodule update --init` first.
 
 ## Checks
 
-There are no tests yet. CI runs ruff and checks that the install resolves and the imports load. Run the same lint locally:
+CI runs ruff, checks that the install resolves and the imports load, and runs the tests. Run the same locally:
 
 ```
 pip install ruff==0.17.7
 ruff check run_sam3_image.py viz_sam3_image.py
 ruff format --check run_sam3_image.py viz_sam3_image.py
+pip install pytest
+pytest
 ```
 
-If you change what the scripts do, run them on an image in `data/image.jpeg` and say in the PR what you saw.
+The tests swap SAM 3 for a fake that returns fixed masks, so they run on CPU with no GPU and no weights. You can work on the scripts and check them this way.
+
+If you change what the scripts do and have a GPU, run them on an image in `data/image.jpeg` and say in the PR what you saw.
 
 ## Style
 
