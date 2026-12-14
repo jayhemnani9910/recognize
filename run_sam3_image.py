@@ -10,7 +10,7 @@ model = build_sam3_image_model()
 model.to(device)
 
 # build processor
-processor = Sam3Processor(model)
+processor = Sam3Processor(model, device=device)
 
 # load image
 img = Image.open("data/image.jpeg").convert("RGB")

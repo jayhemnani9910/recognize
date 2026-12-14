@@ -8,7 +8,7 @@ from sam3.model_builder import build_sam3_image_model
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
 model = build_sam3_image_model().to(device)
-processor = Sam3Processor(model)
+processor = Sam3Processor(model, device=device)
 
 img = Image.open("data/image.jpeg").convert("RGB")
 
