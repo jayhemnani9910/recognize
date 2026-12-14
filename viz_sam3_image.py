@@ -18,7 +18,10 @@ out = processor.set_text_prompt(state=state, prompt="person")
 
 masks = out["masks"]
 
-fig, ax = plt.subplots()
+# One figure pixel per image pixel, axes filling the figure, so the PNG keeps the image's size.
+w, h = img.size
+fig = plt.figure(figsize=(w / 100, h / 100), dpi=100)
+ax = fig.add_axes((0, 0, 1, 1))
 ax.imshow(img)
 
 # Color only the masked pixels, so the photo stays visible around each mask.
@@ -30,6 +33,5 @@ for i, m in enumerate(masks):
     ax.imshow(overlay)
 
 ax.axis("off")
-plt.tight_layout()
-plt.savefig("data/output_masks.png")
+plt.savefig("data/output_masks.png", dpi=100)
 print("saved → data/output_masks.png")
