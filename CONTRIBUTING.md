@@ -16,7 +16,7 @@ If you cloned without `--recursive`, run `git submodule update --init` first.
 There are no tests yet. CI runs ruff and checks that the install resolves and the imports load. Run the same lint locally:
 
 ```
-pip install ruff==0.16.10
+pip install ruff==0.17.7
 ruff check run_sam3_image.py viz_sam3_image.py
 ruff format --check run_sam3_image.py viz_sam3_image.py
 ```
