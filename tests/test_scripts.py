@@ -114,3 +114,44 @@ def test_viz_makes_the_output_folder(workdir):
     (workdir / "data").rmdir()
     run("viz_sam3_image.py", "--image", str(image))
     assert (workdir / "data" / "output_masks.png").exists()
+
+
+class FakeHFModel(FakeModel):
+    def eval(self):
+        return self
+
+    def __call__(self, **inputs):
+        return inputs
+
+
+class FakeInputs(dict):
+    def to(self, device):
+        return self
+
+
+class FakeHFProcessor:
+    def __call__(self, images, text, return_tensors):
+        return FakeInputs(size=images.size, original_sizes=torch.tensor([[H, W]]))
+
+    def post_process_instance_segmentation(self, outputs, **kwargs):
+        out = FakeProcessor(None).set_text_prompt("", outputs)
+        return [out]
+
+
+def test_transformers_prints_detections(tmp_path, monkeypatch, capsys):
+    fake = types.ModuleType("transformers")
+    fake.Sam3Model = types.SimpleNamespace(from_pretrained=lambda name: FakeHFModel())
+    fake.Sam3Processor = types.SimpleNamespace(
+        from_pretrained=lambda name: FakeHFProcessor()
+    )
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+    image = tmp_path / "image.jpeg"
+    Image.new("RGB", (W, H), PHOTO).save(image)
+    monkeypatch.setattr(
+        sys, "argv", ["run_sam3_transformers.py", "--image", str(image)]
+    )
+
+    run("run_sam3_transformers.py")
+    out = capsys.readouterr().out
+    assert "masks: 2" in out
+    assert "0: score 0.90  box (2, 2, 12, 18)" in out

@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `--image` and `--prompt` options on both scripts.
 - `run_sam3_image.py` prints the score and box of each detection.
 - `viz_sam3_image.py` draws each box and score next to its mask.
+- `run_sam3_transformers.py`: the same detection through Hugging Face transformers, which also runs on CPU.
 
 ### Changed
 - README rewritten with a tested install line, the GPU and gated-weights requirements, and how the scripts work.
