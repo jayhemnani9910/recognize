@@ -1,4 +1,5 @@
 import argparse
+import os
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -40,5 +41,6 @@ for i, m in enumerate(masks):
     ax.imshow(overlay)
 
 ax.axis("off")
+os.makedirs("data", exist_ok=True)
 plt.savefig("data/output_masks.png", dpi=100)
 print("saved -> data/output_masks.png")

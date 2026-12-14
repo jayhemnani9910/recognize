@@ -105,3 +105,12 @@ def test_viz_colors_only_the_masks(workdir):
     # Inside a mask the color changes.
     assert not close(out.getpixel((7, 10)), PHOTO)
     assert not close(out.getpixel((30, 10)), PHOTO)
+
+
+def test_viz_makes_the_output_folder(workdir):
+    pytest.importorskip("matplotlib").use("Agg")
+    image = workdir / "elsewhere.jpeg"
+    (workdir / "data" / "image.jpeg").rename(image)
+    (workdir / "data").rmdir()
+    run("viz_sam3_image.py", "--image", str(image))
+    assert (workdir / "data" / "output_masks.png").exists()
