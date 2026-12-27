@@ -96,6 +96,7 @@ recognize-out/
 - Phone photos are turned upright first. Sizes, boxes and masks all fit the upright photo.
 - Use English for the prompts, SAM 3 was trained on English phrases. Try the singular first: on one test photo `shoe` found all 12 and `shoes` none.
 - When a word finds nothing but came close, its best score is shown, like `0 found (under the threshold: shoes 0.39)`. Another word or a lower `-t` can help.
+- `results.csv` is UTF-8 with a mark for Excel at the start. In Python, open it with `encoding="utf-8-sig"`.
 - A photo with no match has an empty `matches`. A photo that can't be read has an `error` instead, and the rest still run.
 
 Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. Photos you delete or move keep their old results, so start with a new folder after that. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder. Keep your own files out of `marked/` and `masks/`.
