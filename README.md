@@ -17,6 +17,12 @@ git clone https://github.com/jayhemnani9910/recognize && cd recognize
 pip install .
 ```
 
+`pip` picks a PyTorch build for you, which is not always the right one. On Windows with an NVIDIA card, first install torch and torchvision with the CUDA command from [pytorch.org](https://pytorch.org/get-started/locally/), or everything runs on the CPU. On Linux without an NVIDIA card, this first saves a few GB of download:
+
+```
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+```
+
 This project is not on PyPI. `pip install recognize` gets you somebody else's package.
 
 The SAM 3 weights are gated. Ask for access on the [facebook/sam3](https://huggingface.co/facebook/sam3) page, then run `hf auth login`. The first run downloads them (3.4 GB).
@@ -37,7 +43,7 @@ recognize photos/ -p dog -o dogs -t 0.7         # other output folder, only scor
 | `--device` | `auto`, `cuda` or `cpu` | `auto` |
 | `--model` | Hugging Face id or a local folder | `facebook/sam3` |
 
-It reads JPG, PNG, WebP, BMP and TIFF. Folders inside a folder are not searched.
+It reads JPG, PNG, WebP, BMP and TIFF, only the first page or frame of each. iPhone HEIC photos have to be converted first. Folders inside a folder are not searched.
 
 ## What you get
 
@@ -55,6 +61,7 @@ A photo in `results.json`:
 {
   "photo": "/home/me/photos/street.jpg",
   "modified": 1766800000.0,
+  "bytes": 2481153,
   "width": 1920,
   "height": 1080,
   "marked": "marked/street.jpg",
@@ -71,11 +78,12 @@ A photo in `results.json`:
 }
 ```
 
+- `modified` and `bytes` are the photo file's time and size, used to notice when it changes.
 - `box` is left, top, right, bottom in pixels. `area` is the number of pixels in the mask.
 - Phone photos are turned upright first. Sizes, boxes and masks all fit the upright photo.
 - A photo with no match has an empty `matches`. A photo that can't be read has an `error` instead, and the rest still run.
 
-Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder.
+Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. Photos you delete or move keep their old results, so start with a new folder after that. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder.
 
 The exit code is 0 when every photo was processed, 1 when some could not be, and 2 when nothing ran because of a wrong path, a wrong option or a missing model.
 

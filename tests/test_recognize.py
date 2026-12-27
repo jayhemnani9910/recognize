@@ -2,13 +2,14 @@
 
 import csv
 import json
+import os
 import sys
 import types
 
 import numpy as np
 import pytest
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 
 import recognize
 
@@ -294,6 +295,81 @@ def test_denied_model_explains_what_to_do(photos, monkeypatch, capsys):
     def denied(name):
         raise OSError("You are trying to access a gated repo.")
 
-    monkeypatch.setattr(FakeModel, "from_pretrained", denied)
-    assert run(photos, "-p", "dog") == 2
+    with monkeypatch.context() as m:
+        m.setattr(FakeModel, "from_pretrained", denied)
+        assert run(photos, "-p", "dog", "--model", "wrong/one") == 2
     assert "hf auth login" in capsys.readouterr().err
+    # Nothing was done, so the folder is still free for other settings.
+    assert run(photos, "-p", "cat") == 0
+    assert results()["words"] == ["cat"]
+
+
+def test_very_wide_photo_and_very_long_name(photos):
+    Image.new("RGB", (66000, 4), PHOTO).save(photos / "wide.png")
+    Image.new("RGB", (W, H), PHOTO).save(photos / ("é" * 123 + ".jpg"))
+    assert run(photos, "-p", "dog") == 0
+    data = by_name(results())
+    assert len(data) == 4
+    assert Image.open("recognize-out/" + data["wide.png"]["marked"]).size == (66000, 4)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux allows such names")
+def test_file_name_with_broken_letters(photos):
+    good = (photos / "a.jpg").read_bytes()
+    for name in (b"caf\xe9.jpg", b"caf\xe8.jpg"):
+        (photos / os.fsdecode(name)).write_bytes(good)
+    assert run(photos, "-p", "dog") == 0
+    assert len({p["marked"] for p in results()["photos"]}) == 4
+    assert run(photos, "-p", "dog") == 0
+    assert FakeModel.photos == 4
+
+
+def test_photo_changed_while_it_is_processed_is_done_again(photos, monkeypatch):
+    real = FakeModel.get_vision_features
+
+    def change(self, pixels):
+        Image.new("RGB", (W * 3, H), PHOTO).save(photos / "a.jpg")
+        return real(self, pixels)
+
+    with monkeypatch.context() as m:
+        m.setattr(FakeModel, "get_vision_features", change)
+        assert run(photos / "a.jpg", "-p", "dog") == 0
+    assert results()["photos"][0]["width"] == W
+    assert run(photos / "a.jpg", "-p", "dog") == 0
+    assert results()["photos"][0]["width"] == W * 3
+
+
+def test_lost_mask_is_made_again(photos, tmp_path):
+    assert run(photos, "-p", "dog") == 0
+    lost = tmp_path / "recognize-out" / "masks" / "a_2.png"
+    lost.unlink()
+    assert run(photos, "-p", "dog") == 0
+    assert lost.exists()
+    assert FakeModel.photos == 3
+
+
+def test_see_through_parts_are_white(tmp_path):
+    img = Image.new("RGBA", (4, 4), (255, 0, 0, 0))
+    img.putpixel((1, 1), (0, 0, 255, 255))
+    img.save(tmp_path / "logo.png")
+    seen = recognize.open_photo(tmp_path / "logo.png")
+    assert seen.getpixel((0, 0)) == (255, 255, 255)
+    assert seen.getpixel((1, 1)) == (0, 0, 255)
+
+
+def test_skipped_files_are_named(photos, capsys):
+    (photos / "IMG_1.HEIC").write_bytes(b"x")
+    assert run(photos, "-p", "dog") == 0
+    assert ".heic" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("tag", range(1, 9))
+def test_every_rotation_tag(tmp_path, tag):
+    img = Image.fromarray(np.random.default_rng(0).integers(0, 255, (6, 9, 3), "uint8"))
+    for name in ("p.png", "p.tiff"):
+        exif = Image.Exif()
+        exif[0x0112] = tag
+        img.save(tmp_path / name, exif=exif)
+        with Image.open(tmp_path / name) as saved:
+            right = np.array(ImageOps.exif_transpose(saved).convert("RGB"))
+        assert np.array_equal(np.array(recognize.open_photo(tmp_path / name)), right)

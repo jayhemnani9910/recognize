@@ -11,10 +11,19 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
 
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
-UNREADABLE = (OSError, SyntaxError, ValueError, Image.DecompressionBombError)
+# What the EXIF orientation tag asks for.
+TURNS = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
 COLORS = [
     (31, 119, 180),
     (255, 127, 14),
@@ -50,11 +59,12 @@ class Detector:
             self.processor = transformers.Sam3Processor.from_pretrained(model)
             self.model = transformers.Sam3Model.from_pretrained(model)
         except OSError as error:
-            raise Stop(
-                f"Can't load the model {model}:\n{error}\n\n"
-                "The weights are gated. Ask for access at "
-                "https://huggingface.co/facebook/sam3, then run: hf auth login"
-            ) from error
+            if "gated" in str(error):
+                raise Stop(
+                    f"The {model} weights are gated. Ask for access at "
+                    f"https://huggingface.co/{model}, then run: hf auth login"
+                ) from error
+            raise Stop(f"Can't load the model {model}: {error}") from error
         self.model.to(self.device).eval()
 
     def find(self, img, words, threshold):
@@ -129,7 +139,10 @@ class Results:
         self.data = {**settings, "photos": []}
         if self.file.exists():
             self.data = self.load(settings)
-        elif any((folder / sub).exists() for sub in ("marked", "masks", "results.csv")):
+        elif (folder / "results.csv").exists() or any(
+            (folder / sub).is_dir() and any((folder / sub).iterdir())
+            for sub in ("marked", "masks")
+        ):
             raise Stop(
                 f"{folder} has files from something else. Pick another -o folder."
             )
@@ -142,6 +155,8 @@ class Results:
             data["photos"]
         except (ValueError, KeyError, TypeError):
             raise Stop(f"{self.file} is not from recognize. Pick another -o folder.")
+        if not any("marked" in p for p in data["photos"]):
+            return {**settings, "photos": []}
         if old != settings:
             raise Stop(
                 f"{self.folder} holds a run with other settings: {old}\n"
@@ -150,46 +165,51 @@ class Results:
         return data
 
     def done(self, photo):
-        old = self.photos.get(str(photo))
+        old = self.photos.get(readable(photo))
         return (
             old is not None
             and "error" not in old
-            and old["modified"] == photo.stat().st_mtime
-            and (self.folder / old["marked"]).exists()
+            and [old["modified"], old["bytes"]] == stamp(photo)
+            and all((self.folder / path).exists() for path in files_of(old))
         )
 
     def name_for(self, photo):
         """A file name for this photo's outputs that no other photo uses."""
-        old = self.photos.get(str(photo), {})
-        if "marked" in old:
-            return Path(old["marked"]).stem
         used = {
             Path(p["marked"]).stem.lower() for p in self.data["photos"] if "marked" in p
         }
-        name, n = photo.stem, 1
+        # File systems stop at 255 bytes, and the names get a number and an ending.
+        stem = readable(photo.stem).replace("\\", "_")
+        stem = stem.encode()[:200].decode(errors="ignore")
+        name, n = stem, 1
         while name.lower() in used:
             n += 1
-            name = f"{photo.stem}-{n}"
+            name = f"{stem}-{n}"
         return name
 
-    def add(self, record):
-        old = self.photos.get(record["photo"])
+    def forget(self, photo):
+        """Drop what an earlier run saved for a photo that is done again."""
+        old = self.photos.pop(readable(photo), None)
         if old:
             self.data["photos"].remove(old)
-            for path in files_of(old) - files_of(record):
+            self.save()
+            for path in files_of(old):
                 (self.folder / path).unlink(missing_ok=True)
+
+    def add(self, record):
         self.data["photos"].append(record)
         self.photos[record["photo"]] = record
         self.save()
 
     def save(self):
-        for sub in ("marked", "masks"):
-            (self.folder / sub).mkdir(parents=True, exist_ok=True)
+        self.folder.mkdir(parents=True, exist_ok=True)
         # Write next to the file, then swap: a crash never leaves half a file.
         part = self.file.with_suffix(".json.part")
         text = json.dumps(self.data, indent=1, ensure_ascii=False)
         part.write_text(text + "\n", encoding="utf-8")
         os.replace(part, self.file)
+        for sub in ("marked", "masks"):
+            (self.folder / sub).mkdir(exist_ok=True)
 
     def save_csv(self):
         path = self.folder / "results.csv"
@@ -217,24 +237,41 @@ class Results:
                     )
 
 
+def readable(path):
+    """The path as text that can always be printed and saved, even with broken letters."""
+    return os.fsencode(path).decode("utf-8", "backslashreplace")
+
+
+def stamp(photo):
+    """Changes when the photo changes."""
+    info = photo.stat()
+    return [info.st_mtime, info.st_size]
+
+
 def files_of(record):
     masks = {m["mask"] for m in record.get("matches", [])}
     return masks | ({record["marked"]} if "marked" in record else set())
+
+
+def say(text):
+    print(text, flush=True)
 
 
 def list_photos(paths):
     photos = []
     for path in map(Path, paths):
         if path.is_dir():
-            found = sorted(
-                f
-                for f in path.iterdir()
-                if f.suffix.lower() in PHOTO_TYPES
-                and not f.name.startswith(".")
-                and f.is_file()
-            )
+            files = [
+                f for f in path.iterdir() if f.is_file() and not f.name.startswith(".")
+            ]
+            found = sorted(f for f in files if f.suffix.lower() in PHOTO_TYPES)
+            other = {f.suffix.lower() for f in files} - PHOTO_TYPES
             if not found:
-                raise Stop(f"No photos in {path}. Folders inside it are not searched.")
+                raise Stop(
+                    f"No photos I can read in {path}. Folders inside it are not searched."
+                )
+            if other:
+                say(f"Skipping other files in {path}: {' '.join(sorted(other))}")
             photos += found
         elif path.is_file():
             photos.append(path)
@@ -245,18 +282,24 @@ def list_photos(paths):
 
 def open_photo(path):
     with Image.open(path) as img:
+        img.load()
         # Phones save photos sideways with a tag that says how to turn them.
-        img = ImageOps.exif_transpose(img)
+        turn = TURNS.get(img.getexif().get(0x0112))
         if img.mode[0] in "IF":
             # 16-bit and float greyscale: convert() would turn it all white.
-            values = np.asarray(img, dtype=np.float32)
+            values = np.nan_to_num(np.asarray(img, dtype=np.float32))
             low, high = values.min(), values.max()
             values = (values - low) / max(high - low, 1e-9) * 255
             img = Image.fromarray(values.astype(np.uint8))
-        return img.convert("RGB")
+        if img.has_transparency_data:
+            # See-through parts can hide any color. Show them white.
+            img = img.convert("RGBA")
+            img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img)
+        img = img.convert("RGB")
+        return img if turn is None else img.transpose(turn)
 
 
-def mark_photo(photo, img, detector, words, threshold, results):
+def mark_photo(photo, changed, img, detector, words, threshold, results):
     name = results.name_for(photo)
     marker = Marker(img)
     matches = []
@@ -276,11 +319,13 @@ def mark_photo(photo, img, detector, words, threshold, results):
                 "mask": mask_path,
             }
         )
-    marked = f"marked/{name}.jpg"
+    # A JPEG can't be longer than 65500 pixels.
+    marked = f"marked/{name}.{'jpg' if max(img.size) <= 65500 else 'png'}"
     marker.picture().save(results.folder / marked, quality=92)
     return {
-        "photo": str(photo),
-        "modified": photo.stat().st_mtime,
+        "photo": readable(photo),
+        "modified": changed[0],
+        "bytes": changed[1],
         "width": img.width,
         "height": img.height,
         "marked": marked,
@@ -304,35 +349,40 @@ def run(args):
     results = Results(folder, settings)
     todo = [p for p in photos if not results.done(p)]
     if len(todo) < len(photos):
-        print(f"{len(photos) - len(todo)} photos already done in {folder}")
+        say(f"{len(photos) - len(todo)} photos already done in {folder}")
 
     detector = None
     failed = total = 0
     results.save()
     try:
         for i, photo in enumerate(todo, 1):
-            step = f"[{i}/{len(todo)}] {photo.name}"
+            step = f"[{i}/{len(todo)}] {readable(photo.name)}"
+            results.forget(photo)
             try:
+                # Taken first: a photo that changes from here on is done again next time.
+                changed = stamp(photo)
                 img = open_photo(photo)
-            except UNREADABLE as error:
+            except Exception as error:  # noqa: BLE001 broken files raise all sorts
                 failed += 1
-                print(f"{step}: can't read it: {error}")
-                results.add({"photo": str(photo), "error": str(error)})
+                say(f"{step}: can't read it: {error}")
+                results.add({"photo": readable(photo), "error": str(error)})
                 continue
             if detector is None:
-                print("Loading SAM 3...")
+                say("Loading SAM 3...")
                 detector = Detector(args.model, args.device)
-                print(f"Running on {detector.device}")
-            record = mark_photo(photo, img, detector, words, args.threshold, results)
+                say(f"Running on {detector.device}")
+            record = mark_photo(
+                photo, changed, img, detector, words, args.threshold, results
+            )
             results.add(record)
             total += len(record["matches"])
-            print(f"{step}: {len(record['matches'])} found")
+            say(f"{step}: {len(record['matches'])} found")
     finally:
         results.save_csv()
 
-    print(f"{total} found in {len(todo) - failed} photos. Saved in {folder}")
+    say(f"{total} found in {len(todo) - failed} photos. Saved in {folder}")
     if failed:
-        print(f"{failed} photos could not be read, see results.json")
+        say(f"{failed} photos could not be read, see results.json")
     return 1 if failed else 0
 
 
@@ -372,6 +422,9 @@ def main(argv=None):
         "--model", default="facebook/sam3", help="Hugging Face id or local folder"
     )
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        # A file name the terminal can't show must not end the run.
+        stream.reconfigure(errors="replace")
     try:
         return run(args)
     except Stop as stop:
