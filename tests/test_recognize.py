@@ -718,3 +718,30 @@ def test_same_letters_stored_in_two_ways(photos, tmp_path):
     assert run(photos, other, "-p", "dog") == 0
     names = [unicodedata.normalize("NFC", p["marked"]) for p in results()["photos"]]
     assert len(set(names)) == 4
+
+
+@pytest.mark.parametrize(
+    "hole, tag", [(-9999, None), (-3.4e38, None), (-32768, "-32768")]
+)
+def test_measured_data_with_many_holes_keeps_its_detail(tmp_path, hole, tag):
+    data = np.linspace(10, 20, 10000, dtype=np.float32).reshape(100, 100)
+    data[:20] = hole
+    info = {recognize.GDAL_NODATA: tag} if tag else {}
+    Image.fromarray(data).save(tmp_path / "map.tif", tiffinfo=info)
+    seen = np.array(recognize.open_photo(tmp_path / "map.tif"))[..., 0]
+    assert len(np.unique(seen[20:])) > 200
+
+
+def test_failed_photos_stay_in_the_list(photos, tmp_path):
+    broken = tmp_path / "broken.jpg"
+    broken.write_bytes(b"no photo")
+    assert run(broken, "-p", "dog") == 1
+    assert run(photos, "-p", "dog") == 0
+    assert "error" in by_name(results())["broken.jpg"]
+
+
+def test_home_folder_in_out(photos, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    assert run(photos, "-p", "dog", "-o", "~/x") == 0
+    assert (tmp_path / "home" / "x" / "results.json").exists()

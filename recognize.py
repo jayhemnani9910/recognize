@@ -24,6 +24,7 @@ Image.MAX_IMAGE_PIXELS = 300_000_000
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic"}
 # Only these, whatever the file is called: Pillow hands some others to outside programs.
 FORMATS = ["JPEG", "PNG", "HEIF", "WEBP", "BMP", "TIFF"]
+GDAL_NODATA = 42113  # the TIFF tag for the number that means "no data here"
 MATCH_KEYS = ["match", "word", "score", "box", "area", "mask"]
 # What the EXIF orientation tag asks for.
 TURNS = {
@@ -215,14 +216,14 @@ class Results:
                 raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError):
             raise Stop(f"{self.file} is not from recognize. Pick another -o folder.")
-        if not any("marked" in p for p in data["photos"]):
-            return {**data, **settings, "photos": []}
-        if old != settings:
+        if old == settings:
+            return data
+        if any("marked" in p for p in data["photos"]):
             raise Stop(
                 f"{self.folder} holds a run with other settings: {old}\n"
                 "Pick another -o folder."
             )
-        return data
+        return {**data, **settings, "photos": []}
 
     def done(self, photo):
         old = self.photos.get(readable(photo))
@@ -409,8 +410,14 @@ def open_photo(path):
             values = np.asarray(img, dtype=np.float32)
             low, high = values.min(), values.max()
             if img.mode == "F":
-                # Measured data often marks holes with a huge number, infinity or NaN.
-                real = values[np.isfinite(values)]
+                # Measured data marks holes with NaN, a huge number, -9999 or its own tag.
+                hole = getattr(img, "tag_v2", {}).get(GDAL_NODATA, "nan")
+                try:
+                    hole = np.float32(str(hole).strip("\0 "))
+                except ValueError:
+                    hole = np.nan
+                real = values[(abs(values) < 1e30) & (values != -9999)]
+                real = real[real != hole]
                 low, high = np.percentile(real, (0.1, 99.9)) if real.size else (0, 1)
             values = np.nan_to_num((values - low) / max(high - low, 1e-9)).clip(0, 1)
             img = Image.fromarray((values * 255).astype(np.uint8))
@@ -465,7 +472,7 @@ def run(args):
     if "" in words:
         raise Stop("The prompt is empty.")
     photos = list_photos(args.photos)
-    folder = Path(args.out)
+    folder = Path(args.out).expanduser()
     for sub in ("marked", "masks"):
         if any(p.parent == (folder / sub).resolve() for p in photos):
             raise Stop(
