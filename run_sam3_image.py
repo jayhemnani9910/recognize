@@ -1,7 +1,7 @@
 import argparse
 
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 from sam3.model.sam3_image_processor import Sam3Processor
 from sam3.model_builder import build_sam3_image_model
 
@@ -22,7 +22,8 @@ model.to(device)
 processor = Sam3Processor(model, device=device)
 
 # load image
-img = Image.open(args.image).convert("RGB")
+# phones save photos sideways with a tag that says how to turn them
+img = ImageOps.exif_transpose(Image.open(args.image)).convert("RGB")
 
 # set image state
 state = processor.set_image(img)
