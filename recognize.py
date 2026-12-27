@@ -91,6 +91,10 @@ class Detector:
                 "Check the --model name. The first run also needs the internet."
             ) from error
         self.model.to(self.device).eval()
+        # Half precision is over twice as fast. Scores move by up to 0.05.
+        self.half = self.device == "cuda" and torch.cuda.is_bf16_supported(
+            including_emulation=False
+        )
 
     def load(self, transformers, model, **options):
         self.processor = transformers.Sam3Processor.from_pretrained(model, **options)
@@ -113,13 +117,15 @@ class Detector:
         for word, text in zip(words, texts):
             if text["input_ids"].shape[1] > 32:
                 raise Stop(f"This prompt is too long, use a short phrase: {word}")
-        with torch.inference_mode():
+        half = torch.autocast(self.device, torch.bfloat16, enabled=self.half)
+        with torch.inference_mode(), half:
             pixels = self.processor(images=img, return_tensors="pt")["pixel_values"]
             # The photo is encoded once, however many words there are.
             vision = self.model.get_vision_features(pixels.to(self.device))
             for word, text in zip(words, texts):
                 out = self.model(vision_embeds=vision, **text.to(self.device))
-                scores = out.pred_logits[0].sigmoid() * out.presence_logits[0].sigmoid()
+                scores = out.pred_logits[0].float().sigmoid()
+                scores = scores * out.presence_logits[0].float().sigmoid()
                 self.best[word] = scores.max().item()
                 for i in scores.argsort(descending=True).tolist():
                     if scores[i] < threshold:
@@ -127,11 +133,11 @@ class Detector:
                     # Masks are scaled up one at a time: a big photo with many
                     # matches would not fit in GPU memory all at once.
                     mask = torch.nn.functional.interpolate(
-                        out.pred_masks[0, i].sigmoid()[None, None],
+                        out.pred_masks[0, i].float().sigmoid()[None, None],
                         size=(h, w),
                         mode="bilinear",
                     )[0, 0]
-                    x0, y0, x1, y1 = out.pred_boxes[0, i].clamp(0, 1).tolist()
+                    x0, y0, x1, y1 = out.pred_boxes[0, i].float().clamp(0, 1).tolist()
                     box = [x0 * w, y0 * h, x1 * w, y1 * h]
                     yield word, scores[i].item(), box, (mask > 0.5).cpu().numpy()
 

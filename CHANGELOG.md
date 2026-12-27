@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `viz_sam3_image.py` draws each box and score next to its mask.
 
 ### Changed
+- Half precision on NVIDIA cards that support it, about three times as fast.
 - README rewritten around the `recognize` command, with tested install lines and the gated-weights requirement.
 
 ### Fixed

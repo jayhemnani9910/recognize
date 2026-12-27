@@ -50,7 +50,7 @@ class Processor:
 
 def test_detector_with_the_real_class():
     detector = recognize.Detector.__new__(recognize.Detector)
-    detector.torch, detector.device = torch, "cpu"
+    detector.torch, detector.device, detector.half = torch, "cpu", False
     detector.model, detector.processor = small_model(), Processor()
     found = list(detector.find(Image.new("RGB", (60, 30)), ["a", "b"], 0))
     assert [word for word, *_ in found] == ["a"] * 5 + ["b"] * 5

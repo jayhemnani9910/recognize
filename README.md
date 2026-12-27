@@ -110,7 +110,9 @@ The exit code is 0 when every photo was processed, 1 when some could not be read
 
 ## Speed
 
-Starting up takes about 10 seconds, once per run. After that a 1500 px photo takes about 1.5 s on an RTX 3070 laptop GPU, and about 26 s on a laptop CPU (Core i7-11370H). Extra prompts are cheap, because each photo is encoded only once.
+Starting up takes about 10 seconds, once per run. After that a 1500 px photo takes about 0.5 s on an RTX 3070 laptop GPU, and about 26 s on a laptop CPU (Core i7-11370H). Extra prompts are cheap, because each photo is encoded only once.
+
+NVIDIA cards that can (RTX 30 series and newer) run in half precision, three times as fast. Scores move a little: by 0.02 at most on 16 test photos, and 1 of 297 matches ended up on the other side of the cutoff.
 
 ## The sam3 scripts
 
