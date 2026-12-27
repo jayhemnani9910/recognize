@@ -569,7 +569,6 @@ def run(args):
     try:
         for i, photo in enumerate(todo, 1):
             step = f"[{i}/{len(todo)}] {readable(photo.name)}"
-            name = results.begin(photo)
             try:
                 # Taken first: a photo that changes from here on is done again next time.
                 changed = stamp(photo)
@@ -577,12 +576,15 @@ def run(args):
             except Exception as error:  # noqa: BLE001 broken files raise all sorts
                 failed += 1
                 say(f"{step}: can't read it: {error}")
+                results.begin(photo)
                 results.add({"photo": readable(photo), "error": str(error)})
                 continue
             if detector is None:
                 say("Loading SAM 3...")
                 detector = Detector(args.model, args.device)
                 say(f"Running on {detector.device}")
+            # Not earlier: this drops the old results, and the model may fail to load.
+            name = results.begin(photo)
             record = mark_photo(
                 photo, changed, img, name, detector, words, args.threshold, results
             )

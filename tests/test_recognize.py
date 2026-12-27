@@ -1077,3 +1077,19 @@ def test_replaced_and_moved_photos_are_mentioned(photos, tmp_path, capsys):
     photos.rename(tmp_path / "moved")
     assert run("moved", "-p", "dog") == 0
     assert "2 photos were moved or deleted" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("error, code", [(KeyboardInterrupt, 130), (OSError, 2)])
+def test_old_results_stay_until_the_model_is_loaded(photos, monkeypatch, error, code):
+    assert run(photos, "-p", "dog") == 0
+    before = results()
+    Image.new("RGB", (W + 9, H), PHOTO).save(photos / "a.jpg")
+
+    def load(name, **options):
+        raise error
+
+    monkeypatch.setattr(FakeProcessor, "from_pretrained", load)
+    assert run(photos, "-p", "dog") == code
+    assert results() == before
+    for photo in before["photos"]:
+        assert all(Path("recognize-out", f).exists() for f in recognize.files_of(photo))
