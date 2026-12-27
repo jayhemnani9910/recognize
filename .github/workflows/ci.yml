@@ -39,6 +39,7 @@ jobs:
   sam3-scripts:
     # Checks that the sam3 submodule installs and the two scripts' imports load,
     # then runs the scripts against a fake SAM 3.
+    # The pinned sam3 uses torch.jit.script, which torch 2.16 removed.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,8 +48,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-      - run: pip install triton einops decord pycocotools psutil matplotlib pytest -e ./sam3
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu "torch<2.16" torchvision
+      - run: pip install "torch<2.16" triton einops decord pycocotools psutil matplotlib pytest -e ./sam3
       - run: python -c "from sam3.model_builder import build_sam3_image_model; from sam3.model.sam3_image_processor import Sam3Processor; import matplotlib.pyplot"
       - run: pytest tests/test_scripts.py
         env:
