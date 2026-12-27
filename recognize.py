@@ -25,6 +25,7 @@ PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic
 # Only these, whatever the file is called: Pillow hands some others to outside programs.
 FORMATS = ["JPEG", "PNG", "HEIF", "WEBP", "BMP", "TIFF"]
 GDAL_NODATA = 42113  # the TIFF tag for the number that means "no data here"
+CROWD = 70  # from about here on, SAM 3 misses some in one photo
 MATCH_KEYS = ["match", "word", "score", "box", "area", "mask"]
 # What the EXIF orientation tag asks for.
 TURNS = {
@@ -248,6 +249,28 @@ class Results:
             and [old["modified"], old["bytes"]] == stamp(photo)
             and all((self.folder / path).exists() for path in files_of(old))
         )
+
+    def warn(self, photos):
+        """Say when old results may not be what the user thinks they are."""
+        rows = [p for p in self.photos.values() if "error" not in p]
+        now = {readable(p): p for p in photos}
+        gone = [p for p in rows if p["photo"] not in now]
+        gone = sum(not Path(p["photo"]).exists() for p in gone)
+        if gone:
+            say(
+                f"{gone} photos were moved or deleted since the last run. Their old "
+                "results stay, so a moved photo counts twice."
+            )
+        here = [p for p in rows if p["photo"] in now]
+        changed = sum(
+            stamp(now[p["photo"]]) != [p["modified"], p["bytes"]] for p in here
+        )
+        if changed:
+            say(
+                f"{changed} photos changed since the last run, and their old results get "
+                "replaced. If these are other photos with the same names, stop now and "
+                "use another -o folder."
+            )
 
     def names_taken(self):
         """The names in use, also by files that a user put in our folders."""
@@ -538,6 +561,8 @@ def run(args):
                 f'"{word}" is one prompt. To find several things, give each its own -p.'
             )
 
+    results.warn(photos)
+
     detector = None
     failed = total = 0
     results.save()
@@ -571,6 +596,13 @@ def run(args):
             ]
             note = f" (under the threshold: {', '.join(near)})" if near else ""
             say(f"{step}: {len(record['matches'])} found{note}")
+            for word in words:
+                count = sum(m["word"] == word for m in record["matches"])
+                if count >= CROWD:
+                    say(
+                        f"  {count} is a lot of {word} for one photo. SAM 3 may have missed "
+                        "some, cut the photo into parts to count them all."
+                    )
     finally:
         csv_saved = results.save_csv()
 

@@ -99,6 +99,7 @@ recognize-out/
 - `box` is left, top, right, bottom in pixels. `area` is the number of pixels in the mask.
 - Phone photos are turned upright first. Sizes, boxes and masks all fit the upright photo.
 - Use English for the prompts, SAM 3 was trained on English phrases. Try the singular first: on one test photo `shoe` found all 12 and `shoes` none.
+- Don't trust the count when there are many in one photo. SAM 3 can't find more than 200 of a thing, and gets worse long before that: it found 98 of 100 drawn dots, 125 of 196, and 1 of 300. Cut such photos into parts first.
 - When a word finds nothing but came close, its best score is shown, like `0 found (under the threshold: shoes 0.39)`. Another word or a lower `-t` can help.
 - `results.csv` is UTF-8 with a mark for Excel at the start. In Python, open it with `encoding="utf-8-sig"`.
 - A photo with no match has an empty `matches`. A photo that can't be read has an `error` instead, and the rest still run.

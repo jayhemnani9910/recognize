@@ -1056,3 +1056,24 @@ def test_card_too_old_for_pytorch(photos, monkeypatch, capsys):
     monkeypatch.setattr(FakeModel, "get_vision_features", old)
     assert run(photos, "-p", "dog") == 1
     assert "--device cpu" in capsys.readouterr().err
+
+
+def test_many_matches_get_a_warning(photos, monkeypatch, capsys):
+    monkeypatch.setitem(globals(), "FOUND", [((0, 0, 0.5, 0.5), 0.9)] * 69)
+    assert run(photos / "a.jpg", "-p", "dog") == 0
+    assert "a lot" not in capsys.readouterr().out
+    monkeypatch.setitem(globals(), "FOUND", [((0, 0, 0.5, 0.5), 0.9)] * 70)
+    assert run(photos / "a.jpg", "-p", "dog", "-o", "other") == 0
+    assert "70 is a lot of dog for one photo" in capsys.readouterr().out
+
+
+def test_replaced_and_moved_photos_are_mentioned(photos, tmp_path, capsys):
+    assert run(photos, "-p", "dog") == 0
+    assert run(photos, "-p", "dog") == 0
+    assert "since the last run" not in capsys.readouterr().out
+    Image.new("RGB", (W + 9, H), PHOTO).save(photos / "a.jpg")
+    assert run(photos, "-p", "dog") == 0
+    assert "1 photos changed since the last run" in capsys.readouterr().out
+    photos.rename(tmp_path / "moved")
+    assert run("moved", "-p", "dog") == 0
+    assert "2 photos were moved or deleted" in capsys.readouterr().out
