@@ -73,9 +73,11 @@ class Detector:
                 self.load(transformers, model, local_files_only=True)
             except OSError:
                 self.load(transformers, model)
-        except (Stop, MemoryError, RuntimeError):
+        except (Stop, MemoryError):
             raise
         except Exception as error:
+            if "memory" in str(error):
+                raise
             if "gated" in str(error):
                 raise Stop(
                     f"The {model} weights are gated. Ask for access at "
@@ -180,7 +182,8 @@ class Results:
         self.file = folder / "results.json"
         self.data = {**settings, "photos": []}
         self.refuse_links()
-        self.saved = stamp(self.file) if self.file.exists() else None
+        # How results.json may look on disk if no other run writes to it.
+        self.saved = [stamp(self.file) if self.file.exists() else None]
         if self.file.exists():
             self.data = self.load(settings)
             self.clear(self.data.pop("unfinished", None))
@@ -189,9 +192,11 @@ class Results:
             for sub in ("marked", "masks")
         ):
             raise Stop(
-                f"{folder} has files from something else. Pick another -o folder."
+                f"{folder} has files but no results.json, so they may be from "
+                "something else. Pick another -o folder."
             )
         self.photos = {p["photo"]: p for p in self.data["photos"]}
+        self.names = self.names_taken()
 
     def refuse_links(self):
         """A link in a folder from someone else could send our files, or deletes, elsewhere."""
@@ -234,18 +239,20 @@ class Results:
             and all((self.folder / path).exists() for path in files_of(old))
         )
 
+    def names_taken(self):
+        """The names in use, also by files that a user put in our folders."""
+        names = {Path(p["marked"]).stem for p in self.data["photos"] if "marked" in p}
+        names |= {f.stem for f in self.folder.glob("marked/*")}
+        names |= {re.sub(r"_\d+$", "", f.stem) for f in self.folder.glob("masks/*")}
+        return {same_name(name) for name in names}
+
     def name_for(self, photo):
-        """A file name for this photo's outputs that no other photo uses."""
-        used = {
-            same_name(Path(p["marked"]).stem)
-            for p in self.data["photos"]
-            if "marked" in p
-        }
+        """A file name for this photo's outputs that nothing else uses."""
         # File systems stop at 255 bytes, and the names get a number and an ending.
         stem = readable(photo.stem).replace("\\", "_")
         stem = stem.encode()[:200].decode(errors="ignore")
         name, n = stem, 1
-        while same_name(name) in used:
+        while same_name(name) in self.names:
             n += 1
             name = f"{stem}-{n}"
         return name
@@ -255,27 +262,27 @@ class Results:
         old = self.photos.pop(readable(photo), None)
         if old:
             self.data["photos"].remove(old)
+        ours = {self.folder / path for path in files_of(old or {})}
         name = Path(old["marked"]).stem if old and "marked" in old else None
-        name = name or self.name_for(photo)
+        if name is None or set(self.files_named(name)) - ours:
+            name = self.name_for(photo)
         # If the run stops halfway through this photo, the next one clears its files.
         self.data["unfinished"] = name
         self.save()
-        self.clear(name)
-        for path in files_of(old or {}):
-            (self.folder / path).unlink(missing_ok=True)
+        for path in ours:
+            path.unlink(missing_ok=True)
         return name
 
+    def files_named(self, name):
+        """The files on disk that a photo with this name would write."""
+        mask = re.compile(re.escape(name) + r"_\d+\.png")
+        files = [f for f in self.folder.glob("masks/*") if mask.fullmatch(f.name)]
+        marked = [self.folder / f"marked/{name}.{ending}" for ending in ("jpg", "png")]
+        return files + [f for f in marked if f.exists()]
+
     def clear(self, name):
-        if name is None:
-            return
-        n = 0
-        while self.mask_file(name, n + 1).exists():
-            n += 1
-        # Last one first: stopped here, the rest are still found next time.
-        for i in range(n, 0, -1):
-            self.mask_file(name, i).unlink()
-        for ending in ("jpg", "png"):
-            (self.folder / f"marked/{name}.{ending}").unlink(missing_ok=True)
+        for file in self.files_named(name) if name else ():
+            file.unlink()
 
     def mask_file(self, name, n):
         return self.folder / f"masks/{name}_{n}.png"
@@ -284,10 +291,12 @@ class Results:
         self.data["photos"].append(record)
         self.data.pop("unfinished", None)
         self.photos[record["photo"]] = record
+        if "marked" in record:
+            self.names.add(same_name(Path(record["marked"]).stem))
         self.save()
 
     def check_alone(self):
-        if (stamp(self.file) if self.file.exists() else None) != self.saved:
+        if (stamp(self.file) if self.file.exists() else None) not in self.saved:
             raise Stop(f"{self.folder} is used by another run. Pick another -o folder.")
 
     def save(self):
@@ -296,6 +305,8 @@ class Results:
         # Write next to the file, then swap: a crash never leaves half a file.
         part = self.file.with_suffix(".json.part")
         part.write_text(self.text(), encoding="utf-8")
+        # Both, because Ctrl-C can come just before or just after the swap.
+        self.saved = [self.saved[-1], stamp(part)]
         for wait in (0.1, 0.5, 2, None):
             try:
                 os.replace(part, self.file)
@@ -304,7 +315,6 @@ class Results:
                 if wait is None:
                     raise
                 time.sleep(wait)
-        self.saved = stamp(self.file)
         for sub in ("marked", "masks"):
             (self.folder / sub).mkdir(exist_ok=True)
 
@@ -408,17 +418,17 @@ def open_photo(path):
         if img.mode[0] in "IF":
             # 16-bit and float greyscale: convert() would turn it all white.
             values = np.asarray(img, dtype=np.float32)
-            low, high = values.min(), values.max()
-            if img.mode == "F":
-                # Measured data marks holes with NaN, a huge number, -9999 or its own tag.
-                hole = getattr(img, "tag_v2", {}).get(GDAL_NODATA, "nan")
-                try:
-                    hole = np.float32(str(hole).strip("\0 "))
-                except ValueError:
-                    hole = np.nan
-                real = values[(abs(values) < 1e30) & (values != -9999)]
-                real = real[real != hole]
-                low, high = np.percentile(real, (0.1, 99.9)) if real.size else (0, 1)
+            # Measured data, like height maps, marks holes with NaN, a huge number,
+            # one of these or its own tag.
+            hole = getattr(img, "tag_v2", {}).get(GDAL_NODATA, "nan")
+            try:
+                hole = np.float32(str(hole).strip("\0 "))
+            except ValueError:
+                hole = np.nan
+            holes = np.array([-9999, -32768, -(2**31), hole], dtype=np.float32)
+            real = values[(abs(values) < 1e30) & ~np.isin(values, holes)]
+            ends = (0.1, 99.9) if img.mode == "F" else (0, 100)
+            low, high = np.percentile(real, ends) if real.size else (0, 1)
             values = np.nan_to_num((values - low) / max(high - low, 1e-9)).clip(0, 1)
             img = Image.fromarray((values * 255).astype(np.uint8))
         if img.has_transparency_data:
@@ -471,6 +481,9 @@ def run(args):
     words = list(dict.fromkeys(w.strip() for w in args.prompt))
     if "" in words:
         raise Stop("The prompt is empty.")
+    for text in (*words, args.model):
+        if readable(text) != text:
+            raise Stop(f"Some letters can't be read: {readable(text)}")
     photos = list_photos(args.photos)
     folder = Path(args.out).expanduser()
     for sub in ("marked", "masks"):

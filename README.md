@@ -100,7 +100,7 @@ recognize-out/
 
 Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. Photos you delete or move keep their old results, so start with a new folder after that. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder.
 
-The exit code is 0 when every photo was processed, 1 when some could not be read or the run broke off (full disk, full memory), 2 when the command, the folder or the model is wrong, and 130 when you stop it.
+The exit code is 0 when every photo was processed, 1 when some could not be read or the run broke off (full disk, full memory, an output folder that can't be written), 2 when the command, the folder or the model is wrong, and 130 when you stop it.
 
 ## Speed
 

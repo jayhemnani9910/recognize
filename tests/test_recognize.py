@@ -745,3 +745,132 @@ def test_home_folder_in_out(photos, tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     assert run(photos, "-p", "dog", "-o", "~/x") == 0
     assert (tmp_path / "home" / "x" / "results.json").exists()
+
+
+def test_files_of_the_user_in_the_output_folder_stay(photos, tmp_path):
+    assert run(photos, "-p", "dog") == 0
+    out = tmp_path / "recognize-out"
+    mine = [out / f for f in ("marked/a.png", "marked/new.jpg", "masks/other_1.png")]
+    for file in mine:
+        file.write_text("mine")
+    for name in ("a.jpg", "new.jpg", "other.jpg"):
+        Image.new("RGB", (W + 2, H), PHOTO).save(photos / name)
+    assert run(photos, "-p", "dog") == 0
+    assert [file.read_text() for file in mine] == ["mine"] * 3
+    data = by_name(results())
+    assert data["a.jpg"]["marked"] == "marked/a-2.jpg"
+    assert data["new.jpg"]["marked"] == "marked/new-2.jpg"
+    assert data["other.jpg"]["marked"] == "marked/other-2.jpg"
+    ours = {p["marked"] for p in data.values()}
+    ours |= {m["mask"] for p in data.values() for m in p["matches"]}
+    on_disk = {f.relative_to(out).as_posix() for f in out.glob("m*/*")}
+    assert on_disk - ours == {f.relative_to(out).as_posix() for f in mine}
+
+
+def test_masks_of_a_stopped_photo_go_even_with_a_gap(photos, tmp_path):
+    assert run(photos, "-p", "dog") == 0
+    out = tmp_path / "recognize-out"
+    data = results()
+    data["photos"] = [p for p in data["photos"] if not p["photo"].endswith("a.jpg")]
+    (out / "results.json").write_text(json.dumps({**data, "unfinished": "a"}))
+    (out / "masks" / "a_1.png").unlink()
+    (photos / "a.jpg").unlink()
+    assert run(photos, "-p", "dog") == 0
+    assert not list(out.glob("m*/a[._]*"))
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_stop_around_the_swap_is_a_normal_stop(photos, monkeypatch, capsys, when):
+    real, count = os.replace, []
+
+    def replace(*args):
+        count.append(1)
+        if len(count) == 3 and when == "before":
+            raise KeyboardInterrupt
+        real(*args)
+        if len(count) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "replace", replace)
+    assert run(photos, "-p", "dog") == 130
+    assert "Stopped" in capsys.readouterr().err
+    assert run(photos, "-p", "dog") == 0
+    assert len(results()["photos"]) == 2
+
+
+@pytest.mark.parametrize("hole, tag", [(-9999, None), (-32768, None), (-5, "-5")])
+def test_whole_number_maps_with_holes_keep_their_detail(tmp_path, hole, tag):
+    data = np.linspace(0, 300, 10000).astype(np.int32).reshape(100, 100)
+    data[:20] = hole
+    info = {recognize.GDAL_NODATA: tag} if tag else {}
+    Image.fromarray(data).save(tmp_path / "map.tif", tiffinfo=info)
+    seen = np.array(recognize.open_photo(tmp_path / "map.tif"))[..., 0]
+    assert len(np.unique(seen[20:])) > 200
+
+
+def test_model_that_does_not_fit_is_refused(photos, monkeypatch, capsys):
+    def load(name, **options):
+        raise RuntimeError("size mismatch for weight")
+
+    monkeypatch.setattr(FakeModel, "from_pretrained", load)
+    assert run(photos, "-p", "dog", "--model", "odd") == 2
+    assert "Can't load the model odd: size mismatch" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such letters")
+def test_prompt_with_broken_letters(photos, capsys):
+    assert run(photos, "-p", "caf\udce9") == 2
+    assert "can't be read" in capsys.readouterr().err
+
+
+def test_each_word_is_searched_with_its_own_text(photos):
+    assert run(photos / "a.jpg", "-p", "dog", "-p", "nothing") == 0
+    assert {m["word"] for m in results()["photos"][0]["matches"]} == {"dog"}
+    assert run(photos / "a.jpg", "-p", "nothing", "-p", "dog", "-o", "other") == 0
+    assert {m["word"] for m in results("other")["photos"][0]["matches"]} == {"dog"}
+
+
+def test_mask_holds_the_pixels_over_one_half(photos, monkeypatch):
+    real = FakeModel.__call__
+
+    def weak(self, **inputs):
+        out = real(self, **inputs)
+        out.pred_masks[:, :, :, :20] = -1.0  # 0.27 after the sigmoid
+        out.pred_masks[:, :, :, 20:] = 0.3  # 0.57
+        return out
+
+    monkeypatch.setattr(FakeModel, "__call__", weak)
+    assert run(photos / "a.jpg", "-p", "dog") == 0
+    area = results()["photos"][0]["matches"][0]["area"]
+    assert abs(area - W * H / 2) <= H
+
+
+def test_crash_while_saving_leaves_the_old_file(photos, tmp_path, monkeypatch):
+    assert run(photos / "a.jpg", "-p", "dog") == 0
+    before = results()
+
+    def crash(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", crash)
+    assert run(photos, "-p", "dog") == 1
+    assert results() == before
+
+
+def test_photo_of_200_megapixels_is_allowed():
+    assert Image.MAX_IMAGE_PIXELS * 2 > 200_000_000
+
+
+def test_photo_changed_while_it_is_read_is_done_again(photos, monkeypatch):
+    real = recognize.open_photo
+
+    def slow(path):
+        img = real(path)
+        os.utime(path, (1, 1))
+        return img
+
+    monkeypatch.setattr(recognize, "open_photo", slow)
+    assert run(photos / "a.jpg", "-p", "dog") == 0
+    monkeypatch.setattr(recognize, "open_photo", real)
+    assert run(photos / "a.jpg", "-p", "dog") == 0
+    assert FakeModel.photos == 2
