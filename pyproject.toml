@@ -13,6 +13,7 @@ requires-python = ">=3.10"
 dependencies = [
     "numpy",
     "pillow>=10.1",
+    "pillow-heif>=0.22",
     "torch",
     "torchvision",
     "transformers>=5.0",

@@ -12,8 +12,11 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+from pillow_heif import register_heif_opener
 
-PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+register_heif_opener()  # iPhone photos
+
+PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic"}
 # What the EXIF orientation tag asks for.
 TURNS = {
     2: Image.Transpose.FLIP_LEFT_RIGHT,
@@ -137,6 +140,7 @@ class Results:
         self.folder = folder
         self.file = folder / "results.json"
         self.data = {**settings, "photos": []}
+        self.saved = stamp(self.file) if self.file.exists() else None
         if self.file.exists():
             self.data = self.load(settings)
         elif (folder / "results.csv").exists() or any(
@@ -201,17 +205,24 @@ class Results:
         self.photos[record["photo"]] = record
         self.save()
 
+    def check_alone(self):
+        if (stamp(self.file) if self.file.exists() else None) != self.saved:
+            raise Stop(f"{self.folder} is used by another run. Pick another -o folder.")
+
     def save(self):
         self.folder.mkdir(parents=True, exist_ok=True)
+        self.check_alone()
         # Write next to the file, then swap: a crash never leaves half a file.
         part = self.file.with_suffix(".json.part")
         text = json.dumps(self.data, indent=1, ensure_ascii=False)
         part.write_text(text + "\n", encoding="utf-8")
         os.replace(part, self.file)
+        self.saved = stamp(self.file)
         for sub in ("marked", "masks"):
             (self.folder / sub).mkdir(exist_ok=True)
 
     def save_csv(self):
+        self.check_alone()
         path = self.folder / "results.csv"
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             out = csv.writer(f)
@@ -242,9 +253,9 @@ def readable(path):
     return os.fsencode(path).decode("utf-8", "backslashreplace")
 
 
-def stamp(photo):
-    """Changes when the photo changes."""
-    info = photo.stat()
+def stamp(file):
+    """Changes when the file changes."""
+    info = file.stat()
     return [info.st_mtime, info.st_size]
 
 

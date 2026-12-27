@@ -358,9 +358,9 @@ def test_see_through_parts_are_white(tmp_path):
 
 
 def test_skipped_files_are_named(photos, capsys):
-    (photos / "IMG_1.HEIC").write_bytes(b"x")
+    (photos / "clip.MOV").write_bytes(b"x")
     assert run(photos, "-p", "dog") == 0
-    assert ".heic" in capsys.readouterr().out
+    assert ".mov" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("tag", range(1, 9))
@@ -373,3 +373,35 @@ def test_every_rotation_tag(tmp_path, tag):
         with Image.open(tmp_path / name) as saved:
             right = np.array(ImageOps.exif_transpose(saved).convert("RGB"))
         assert np.array_equal(np.array(recognize.open_photo(tmp_path / name)), right)
+
+
+def test_two_runs_into_one_folder_do_not_mix(photos, monkeypatch, capsys):
+    real = FakeModel.get_vision_features
+    codes = []
+
+    def start_another(self, pixels):
+        if not codes:
+            codes.append(None)
+            codes[0] = run(photos / "b.png", "-p", "cat")
+        return real(self, pixels)
+
+    monkeypatch.setattr(FakeModel, "get_vision_features", start_another)
+    assert run(photos / "a.jpg", "-p", "dog") == 2
+    assert "another run" in capsys.readouterr().err
+    assert codes == [0]
+    assert results()["words"] == ["cat"]
+    assert list(by_name(results())) == ["b.png"]
+    with open("recognize-out/results.csv", encoding="utf-8-sig", newline="") as f:
+        assert {row["word"] for row in csv.DictReader(f)} == {"cat"}
+
+
+def test_iphone_photo(photos):
+    img = Image.new("RGB", (W, H), PHOTO)
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    img.info["exif"] = exif.tobytes()  # stored sideways, with the turn in the file
+    img.save(photos / "IMG_1.HEIC", format="HEIF")
+    assert run(photos, "-p", "dog") == 0
+    photo = by_name(results())["IMG_1.HEIC"]
+    assert (photo["width"], photo["height"]) == (H, W)
+    assert len(photo["matches"]) == 2

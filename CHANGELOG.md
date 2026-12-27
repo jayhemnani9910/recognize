@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
-- `recognize`, one command: give it photos or folders and one or more words, get marked pictures, masks, scores and boxes, as JSON and CSV. It runs on an NVIDIA GPU or on the CPU, through Hugging Face transformers.
+- `recognize`, one command: give it photos or folders and one or more words, get marked pictures, masks, scores and boxes, as JSON and CSV. It reads iPhone HEIC photos too. It runs on an NVIDIA GPU or on the CPU, through Hugging Face transformers.
 - A stopped run goes on when the same command is given again.
 - `pyproject.toml`, so `pip install .` works.
 - `run_sam3_image.py`: runs SAM 3 on `data/image.jpeg` with the prompt "person" and prints the mask count and box shape.
