@@ -147,11 +147,9 @@ def test_transformers_prints_detections(tmp_path, monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "transformers", fake)
     image = tmp_path / "image.jpeg"
     Image.new("RGB", (W, H), PHOTO).save(image)
-    monkeypatch.setattr(
-        sys, "argv", ["run_sam3_transformers.py", "--image", str(image)]
-    )
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
 
-    run("run_sam3_transformers.py")
+    run("run_sam3_transformers.py", "--image", str(image))
     out = capsys.readouterr().out
     assert "masks: 2" in out
     assert "0: score 0.90  box (2, 2, 12, 18)" in out
