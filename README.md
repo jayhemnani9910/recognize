@@ -10,7 +10,7 @@ recognize photos/ -p "red car"
 
 ## Install
 
-You need Python 3.10 or newer. An NVIDIA GPU with about 4 GB of free memory makes it fast. Without one it runs on the CPU, slower.
+You need Python 3.10 or newer. An NVIDIA GPU with 5 GB of free memory makes it fast. Without one it runs on the CPU, slower, and needs about 5 GB of free RAM.
 
 ```
 git clone https://github.com/jayhemnani9910/recognize && cd recognize

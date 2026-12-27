@@ -520,13 +520,13 @@ def main(argv=None):
         text = str(error)
         if "CUDA out of memory" in text:
             print(
-                "recognize: not enough free GPU memory, SAM 3 needs about 4 GB. "
+                "recognize: not enough free GPU memory, SAM 3 needs about 5 GB. "
                 "Close other programs that use the GPU, or add --device cpu.",
                 file=sys.stderr,
             )
         elif isinstance(error, MemoryError) or "allocate memory" in text:
             print(
-                "recognize: not enough memory, SAM 3 needs about 6 GB free. "
+                "recognize: not enough memory, SAM 3 needs about 5 GB. "
                 "Close other programs and give the same command again.",
                 file=sys.stderr,
             )
