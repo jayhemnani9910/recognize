@@ -21,6 +21,9 @@ register_heif_opener()  # iPhone photos
 Image.MAX_IMAGE_PIXELS = 300_000_000
 
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic"}
+# Only these, whatever the file is called: Pillow hands some others to outside programs.
+FORMATS = ["JPEG", "PNG", "HEIF", "WEBP", "BMP", "TIFF"]
+MATCH_KEYS = ["match", "word", "score", "box", "area", "mask"]
 # What the EXIF orientation tag asks for.
 TURNS = {
     2: Image.Transpose.FLIP_LEFT_RIGHT,
@@ -68,7 +71,7 @@ class Detector:
                 self.load(transformers, model, local_files_only=True)
             except OSError:
                 self.load(transformers, model)
-        except (MemoryError, RuntimeError):
+        except (Stop, MemoryError, RuntimeError):
             raise
         except Exception as error:
             if "gated" in str(error):
@@ -81,7 +84,12 @@ class Detector:
 
     def load(self, transformers, model, **options):
         self.processor = transformers.Sam3Processor.from_pretrained(model, **options)
-        self.model = transformers.Sam3Model.from_pretrained(model, **options)
+        self.model, info = transformers.Sam3Model.from_pretrained(
+            model, output_loading_info=True, **options
+        )
+        if info["missing_keys"]:
+            # transformers fills these with random numbers, and the results are random too.
+            raise Stop(f"{model} is not a complete SAM 3 model.")
 
     def find(self, img, words, threshold):
         """Yield (word, score, box, mask) for each match, best first per word."""
@@ -124,10 +132,12 @@ class Marker:
         color = COLORS[len(self.labels) % len(COLORS)]
         rows, cols = np.flatnonzero(mask.any(1)), np.flatnonzero(mask.any(0))
         if len(rows):
-            # Only touch the part of the photo the mask covers: much faster on big photos.
-            area = slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1)
-            pixels, mask = self.pixels[area], mask[area]
-            pixels[mask] = pixels[mask] * 0.6 + np.array(color) * 0.4
+            # Only the part of the photo the mask covers, a strip at a time: big photos
+            # would take seconds and gigabytes otherwise.
+            for top in range(rows[0], rows[-1] + 1, 500):
+                strip = slice(top, top + 500), slice(cols[0], cols[-1] + 1)
+                pixels, inside = self.pixels[strip], mask[strip]
+                pixels[inside] = pixels[inside] * 0.6 + np.array(color) * 0.4
         self.labels.append((box, label, color))
 
     def picture(self):
@@ -165,6 +175,7 @@ class Results:
         self.folder = folder
         self.file = folder / "results.json"
         self.data = {**settings, "photos": []}
+        self.refuse_links()
         self.saved = stamp(self.file) if self.file.exists() else None
         if self.file.exists():
             self.data = self.load(settings)
@@ -178,16 +189,28 @@ class Results:
             )
         self.photos = {p["photo"]: p for p in self.data["photos"]}
 
+    def refuse_links(self):
+        """A link in a folder from someone else could send our files, or deletes, elsewhere."""
+        subs = [self.folder / "marked", self.folder / "masks"]
+        ours = [*subs, self.folder / "results.csv", self.folder / "results.json.part"]
+        inside = (f for sub in subs if sub.is_dir() for f in sub.iterdir())
+        for path in (*ours, *inside):
+            if path.is_symlink():
+                raise Stop(f"{path} is a link. Pick another -o folder.")
+
     def load(self, settings):
         try:
             data = json.loads(self.file.read_text(encoding="utf-8"))
             old = {key: data[key] for key in settings}
             paths = {path for p in data["photos"] for path in files_of(p)}
             paths.add(f"marked/{data.get('unfinished')}")
+            for p in data["photos"]:
+                p["photo"], "error" in p or (p["marked"], p["modified"], p["bytes"])
+                [[m[key] for key in MATCH_KEYS] for m in p.get("matches", [])]
             # These get deleted when a photo is done again, so never outside the folder.
             if not all(re.fullmatch(r"(marked|masks)/[^/\\]+", p) for p in paths):
                 raise ValueError
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             raise Stop(f"{self.file} is not from recognize. Pick another -o folder.")
         if not any("marked" in p for p in data["photos"]):
             return {**data, **settings, "photos": []}
@@ -366,7 +389,7 @@ def list_photos(paths):
 
 
 def open_photo(path):
-    with Image.open(path) as img:
+    with Image.open(path, formats=FORMATS) as img:
         img.load()
         # Phones save photos sideways with a tag that says how to turn them.
         turn = TURNS.get(img.getexif().get(0x0112))

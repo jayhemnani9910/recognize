@@ -41,11 +41,12 @@ class FakeProcessor:
 class FakeModel:
     loads = 0
     photos = 0
+    missing = ()
 
     @classmethod
     def from_pretrained(cls, name, **options):
         FakeModel.loads += 1
-        return cls()
+        return cls(), {"missing_keys": FakeModel.missing}
 
     def to(self, device):
         return self
@@ -575,7 +576,7 @@ def test_model_on_this_computer_needs_no_internet(photos, monkeypatch):
     asked = []
     real = FakeModel.from_pretrained
 
-    def load(name, local_files_only=False):
+    def load(name, local_files_only=False, **options):
         asked.append(local_files_only)
         if local_files_only and len(asked) == 1:
             raise OSError("not here")
@@ -619,3 +620,50 @@ def test_label_is_written_and_the_whole_mask_is_colored():
 def test_another_model_needs_another_folder(photos):
     assert run(photos, "-p", "dog") == 0
     assert run(photos, "-p", "dog", "--model", "other/model") == 2
+
+
+def test_incomplete_model_is_refused(photos, monkeypatch, capsys):
+    monkeypatch.setattr(FakeModel, "missing", ("text_encoder.weight",))
+    assert run(photos, "-p", "dog", "--model", "half") == 2
+    assert "half is not a complete SAM 3 model" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links need extra rights on Windows")
+@pytest.mark.parametrize(
+    "link", ["marked", "masks", "results.csv", "results.json.part", "masks/a_1.png"]
+)
+def test_links_in_the_output_folder_are_refused(photos, tmp_path, link):
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "holiday.jpg").write_text("keep")
+    out = tmp_path / "out"
+    (out / link).parent.mkdir(parents=True)
+    is_folder = link in ("marked", "masks")
+    (out / link).symlink_to(mine if is_folder else mine / "holiday.jpg")
+    settings = {"model": "facebook/sam3", "words": ["dog"], "threshold": 0.5}
+    data = {**settings, "unfinished": "holiday", "photos": []}
+    (out / "results.json").write_text(json.dumps(data))
+    assert run(photos, "-p", "dog", "-o", out) == 2
+    assert [f.name for f in mine.iterdir()] == ["holiday.jpg"]
+    assert (mine / "holiday.jpg").read_text() == "keep"
+
+
+@pytest.mark.parametrize("entry", ["1", '{"photo": "a"}', '{"marked": "marked/a.jpg"}'])
+def test_damaged_results_file_is_refused(photos, tmp_path, entry):
+    assert run(photos, "-p", "dog") == 0
+    file = tmp_path / "recognize-out" / "results.json"
+    file.write_text(file.read_text().replace('"photos": [', f'"photos": [{entry},'))
+    assert run(photos, "-p", "dog") == 2
+
+
+def test_only_real_photo_formats_are_opened(photos):
+    (photos / "c.jpg").write_bytes(b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 9 9\n")
+    assert run(photos, "-p", "dog") == 1
+    assert "cannot identify" in by_name(results())["c.jpg"]["error"]
+
+
+def test_big_mask_is_colored_everywhere():
+    marker = recognize.Marker(Image.new("RGB", (7, 1701), "black"))
+    marker.add(np.ones((1701, 7), bool), [0, 0, 7, 1701], "")
+    assert (marker.pixels == marker.pixels[0, 0]).all()
+    assert marker.pixels[0, 0].any()
