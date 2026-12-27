@@ -605,9 +605,20 @@ def test_not_enough_memory_on_the_cpu(photos, monkeypatch, capsys):
 
 
 def test_picks_the_gpu_if_there_is_one(monkeypatch):
+    new_card = True
+
+    def is_bf16_supported(including_emulation):
+        assert not including_emulation  # that is slow
+        return new_card
+
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", is_bf16_supported)
     for gpu, used in ((True, "cuda"), (False, "cpu")):
         monkeypatch.setattr(torch.cuda, "is_available", lambda gpu=gpu: gpu)
-        assert recognize.Detector("facebook/sam3", "auto").device == used
+        detector = recognize.Detector("facebook/sam3", "auto")
+        assert (detector.device, detector.half) == (used, gpu)
+    new_card = False
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert not recognize.Detector("facebook/sam3", "auto").half
 
 
 def test_cuda_without_a_card(monkeypatch):
