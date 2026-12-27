@@ -56,10 +56,12 @@ def workdir(tmp_path, monkeypatch):
     (tmp_path / "data").mkdir()
     Image.new("RGB", (W, H), PHOTO).save(tmp_path / "data" / "image.jpeg", quality=100)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
     return tmp_path
 
 
-def run(script):
+def run(script, *args):
+    sys.argv = [script, *args]
     runpy.run_path(str(ROOT / script), run_name="__main__")
 
 
@@ -68,6 +70,24 @@ def test_run_prints_counts(workdir, capsys):
     out = capsys.readouterr().out
     assert "masks: 2" in out
     assert "boxes: torch.Size([2, 4])" in out
+    assert "0: score 0.90  box (2, 2, 12, 18)" in out
+    assert "1: score 0.80  box (25, 4, 35, 16)" in out
+
+
+def test_run_takes_image_and_prompt(workdir, capsys, monkeypatch):
+    prompts = []
+    real = FakeProcessor.set_text_prompt
+
+    def spy(self, prompt, state):
+        prompts.append(prompt)
+        return real(self, prompt, state)
+
+    monkeypatch.setattr(FakeProcessor, "set_text_prompt", spy)
+    other = workdir / "other.png"
+    Image.new("RGB", (W, H), PHOTO).save(other)
+    run("run_sam3_image.py", "--image", str(other), "--prompt", "dog")
+    assert prompts == ["dog"]
+    assert "masks: 2" in capsys.readouterr().out
 
 
 def test_viz_colors_only_the_masks(workdir):
@@ -85,3 +105,53 @@ def test_viz_colors_only_the_masks(workdir):
     # Inside a mask the color changes.
     assert not close(out.getpixel((7, 10)), PHOTO)
     assert not close(out.getpixel((30, 10)), PHOTO)
+
+
+def test_viz_makes_the_output_folder(workdir):
+    pytest.importorskip("matplotlib").use("Agg")
+    image = workdir / "elsewhere.jpeg"
+    (workdir / "data" / "image.jpeg").rename(image)
+    (workdir / "data").rmdir()
+    run("viz_sam3_image.py", "--image", str(image))
+    assert (workdir / "data" / "output_masks.png").exists()
+
+
+class FakeHFModel(FakeModel):
+    def eval(self):
+        return self
+
+    def __call__(self, **inputs):
+        return inputs
+
+
+class FakeInputs(dict):
+    def to(self, device):
+        return self
+
+
+class FakeHFProcessor:
+    def __call__(self, images, text, return_tensors):
+        return FakeInputs(size=images.size, original_sizes=torch.tensor([[H, W]]))
+
+    def post_process_instance_segmentation(self, outputs, **kwargs):
+        out = FakeProcessor(None).set_text_prompt("", outputs)
+        return [out]
+
+
+def test_transformers_prints_detections(tmp_path, monkeypatch, capsys):
+    fake = types.ModuleType("transformers")
+    fake.Sam3Model = types.SimpleNamespace(from_pretrained=lambda name: FakeHFModel())
+    fake.Sam3Processor = types.SimpleNamespace(
+        from_pretrained=lambda name: FakeHFProcessor()
+    )
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+    image = tmp_path / "image.jpeg"
+    Image.new("RGB", (W, H), PHOTO).save(image)
+    monkeypatch.setattr(
+        sys, "argv", ["run_sam3_transformers.py", "--image", str(image)]
+    )
+
+    run("run_sam3_transformers.py")
+    out = capsys.readouterr().out
+    assert "masks: 2" in out
+    assert "0: score 0.90  box (2, 2, 12, 18)" in out

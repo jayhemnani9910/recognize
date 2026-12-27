@@ -1,22 +1,33 @@
+import argparse
+import os
+
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+from matplotlib.patches import Rectangle
 from PIL import Image
 from sam3.model.sam3_image_processor import Sam3Processor
 from sam3.model_builder import build_sam3_image_model
 
+parser = argparse.ArgumentParser(description="Overlay SAM 3 masks for a text prompt.")
+parser.add_argument("--image", default="data/image.jpeg", help="image to segment")
+parser.add_argument("--prompt", default="person", help="what to find, like dog")
+args = parser.parse_args()
+
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
 model = build_sam3_image_model().to(device)
-processor = Sam3Processor(model)
+processor = Sam3Processor(model, device=device)
 
-img = Image.open("data/image.jpeg").convert("RGB")
+img = Image.open(args.image).convert("RGB")
 
 state = processor.set_image(image=img)
 
-out = processor.set_text_prompt(state=state, prompt="person")
+out = processor.set_text_prompt(state=state, prompt=args.prompt)
 
 masks = out["masks"]
+boxes = out["boxes"]
+scores = out["scores"]
 
 # One figure pixel per image pixel, axes filling the figure, so the PNG keeps the image's size.
 w, h = img.size
@@ -25,13 +36,28 @@ ax = fig.add_axes((0, 0, 1, 1))
 ax.imshow(img)
 
 # Color only the masked pixels, so the photo stays visible around each mask.
+# Each mask gets its box and score in the same color.
 colors = plt.cm.tab10.colors
-for i, m in enumerate(masks):
+for i, (m, box, score) in enumerate(zip(masks, boxes, scores)):
+    color = colors[i % len(colors)]
     mask = m.squeeze().cpu().numpy()  # (H, W) bool
     overlay = np.zeros((*mask.shape, 4))
-    overlay[mask] = (*colors[i % len(colors)], 0.4)
+    overlay[mask] = (*color, 0.4)
     ax.imshow(overlay)
 
+    x0, y0, x1, y1 = box.tolist()
+    ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, color=color))
+    ax.text(
+        x0,
+        y0,
+        f"{score.item():.2f}",
+        color="white",
+        fontsize=8,
+        va="bottom",
+        bbox={"facecolor": color, "edgecolor": "none", "pad": 1},
+    )
+
 ax.axis("off")
+os.makedirs("data", exist_ok=True)
 plt.savefig("data/output_masks.png", dpi=100)
 print("saved -> data/output_masks.png")
