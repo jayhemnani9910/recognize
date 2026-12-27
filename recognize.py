@@ -95,7 +95,12 @@ class Marker:
 
     def add(self, mask, box, label):
         color = COLORS[len(self.labels) % len(COLORS)]
-        self.pixels[mask] = self.pixels[mask] * 0.6 + np.array(color) * 0.4
+        rows, cols = np.flatnonzero(mask.any(1)), np.flatnonzero(mask.any(0))
+        if len(rows):
+            # Only touch the part of the photo the mask covers: much faster on big photos.
+            area = slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1)
+            pixels, mask = self.pixels[area], mask[area]
+            pixels[mask] = pixels[mask] * 0.6 + np.array(color) * 0.4
         self.labels.append((box, label, color))
 
     def picture(self):
