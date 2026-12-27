@@ -2,34 +2,34 @@
 
 ## Setup
 
-You need Python 3.12, an NVIDIA GPU, and access to the gated [facebook/sam3](https://huggingface.co/facebook/sam3) weights (`hf auth login` after you're approved).
+You need Python 3.10 or newer.
 
 ```
-git clone --recursive https://github.com/jayhemnani9910/recognize && cd recognize
-pip install torch torchvision einops decord pycocotools psutil matplotlib -e ./sam3
+git clone https://github.com/jayhemnani9910/recognize && cd recognize
+pip install -e . pytest ruff==0.17.7
 ```
 
-If you cloned without `--recursive`, run `git submodule update --init` first.
+To run the real model you also need access to the gated [facebook/sam3](https://huggingface.co/facebook/sam3) weights (`hf auth login` after you're approved). You don't need them, or a GPU, to work on the code and run the tests.
+
+The two `*_sam3_image.py` scripts need an NVIDIA GPU and the `sam3` submodule. The README has their install line.
 
 ## Checks
 
-CI runs ruff, checks that the install resolves and the imports load, and runs the tests. Run the same locally:
+CI runs these. Run the same locally:
 
 ```
-pip install ruff==0.17.7
 ruff check .
 ruff format --check .
-pip install pytest
 pytest
 ```
 
-The tests swap SAM 3 for a fake that returns fixed masks, so they run on CPU with no GPU and no weights. You can work on the scripts and check them this way.
+The tests swap SAM 3 for a fake that returns fixed masks. One test runs the real transformers class, shrunk and with random weights, to catch changes in the library.
 
-If you change what the scripts do and have a GPU, run them on an image in `data/image.jpeg` and say in the PR what you saw.
+If you change what gets found or drawn and can run the real model, run it on a few photos and say in the PR what you saw.
 
 ## Style
 
-Keep the scripts short and readable top to bottom. Let `ruff format` handle formatting. Don't commit images, weights or anything under `data/`.
+`recognize.py` is one file and stays small. Let `ruff format` handle formatting. Don't commit images, weights or anything under `data/`.
 
 ## Branches and PRs
 

@@ -81,7 +81,7 @@ The exit code is 0 when every photo was processed, 1 when some could not be, and
 
 ## Speed
 
-SPEEDTABLE
+Loading the model takes a few seconds, once per run. After that a 1500 px photo takes about 1.5 s on an RTX 3070 laptop GPU, and about 26 s on a laptop CPU (Core i7-11370H). Extra prompts are cheap, because each photo is encoded only once.
 
 ## The sam3 scripts
 
