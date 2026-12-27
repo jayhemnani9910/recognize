@@ -7,12 +7,14 @@ You need Python 3.10 or newer.
 ```
 git clone https://github.com/jayhemnani9910/recognize
 cd recognize
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -e . pytest ruff==0.17.7
 ```
 
 To run the real model you also need access to the gated [facebook/sam3](https://huggingface.co/facebook/sam3) weights (`hf auth login` after you're approved). You don't need them, or a GPU, to work on the code and run the tests.
 
-The two `*_sam3_image.py` scripts need an NVIDIA GPU and the `sam3` submodule. The README has their install line.
+The two `*_sam3_image.py` scripts need Linux, an NVIDIA GPU and the `sam3` submodule. The README has their install line.
 
 ## Checks
 

@@ -15,10 +15,14 @@ You need Python 3.10 or newer. An NVIDIA GPU with 5 GB of free memory makes it f
 ```
 git clone https://github.com/jayhemnani9910/recognize
 cd recognize
+python3 -m venv .venv
+source .venv/bin/activate
 pip install .
 ```
 
-`pip` picks a PyTorch build for you, which is not always the right one. On Windows with an NVIDIA card, first install torch and torchvision with the CUDA command from [pytorch.org](https://pytorch.org/get-started/locally/), or everything runs on the CPU. On Linux without an NVIDIA card, this first saves a few GB of download:
+On Windows, the third and fourth lines are `py -m venv .venv` and `.venv\Scripts\activate`. On Ubuntu and Debian you may need `sudo apt install python3-venv` first. In a new terminal, activate again before you use `recognize`.
+
+`pip` picks a PyTorch build for you, which is not always the right one. On Windows with an NVIDIA card, first install torch and torchvision with the CUDA command from [pytorch.org](https://pytorch.org/get-started/locally/), or everything runs on the CPU. On Linux without an NVIDIA card, this before `pip install .` saves a few GB of download:
 
 ```
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
@@ -109,7 +113,7 @@ Starting up takes about 10 seconds, once per run. After that a 1500 px photo tak
 
 ## The sam3 scripts
 
-`run_sam3_image.py` and `viz_sam3_image.py` do the same for one JPG or PNG photo through Meta's own [sam3](https://github.com/facebookresearch/sam3) package, a git submodule pinned at `84cc43b`. They need an NVIDIA GPU, Python 3.12 and a PyTorch older than 2.16:
+`run_sam3_image.py` and `viz_sam3_image.py` do the same for one JPG or PNG photo through Meta's own [sam3](https://github.com/facebookresearch/sam3) package, a git submodule pinned at `84cc43b`. They need Linux, an NVIDIA GPU, Python 3.12 and a PyTorch older than 2.16:
 
 ```
 git submodule update --init
