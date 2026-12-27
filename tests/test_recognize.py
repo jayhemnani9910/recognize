@@ -971,3 +971,19 @@ def test_control_codes_in_names_stay_out_of_the_terminal(photos, capsys):
     shown = "".join(capsys.readouterr())
     assert "bad?[2K??.jpg" in shown and "no?such" in shown
     assert not set(shown) & set("\x1b\r\x07\x9b")
+
+
+def test_star_also_names_the_output_folder(photos, monkeypatch, capsys):
+    monkeypatch.chdir(photos)
+    assert run(*sorted(os.listdir()), "-p", "dog") == 0
+    Image.new("RGB", (W, H), PHOTO).save("new.jpg")
+    assert run(*sorted(os.listdir()), "-p", "dog") == 0
+    assert "No photos I can read in recognize-out" in capsys.readouterr().out
+    assert len(results()["photos"]) == 3
+
+
+def test_several_folders_without_photos(photos, tmp_path, capsys):
+    (tmp_path / "x").mkdir()
+    (tmp_path / "y").mkdir()
+    assert run("x", "y", "-p", "dog") == 2
+    assert "any of these folders" in capsys.readouterr().err

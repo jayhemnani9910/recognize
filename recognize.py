@@ -404,16 +404,20 @@ def list_photos(paths):
             found = sorted(f for f in files if f.suffix.lower() in PHOTO_TYPES)
             other = {f.suffix.lower() or f.name for f in files} - PHOTO_TYPES
             if not found:
-                raise Stop(
-                    f"No photos I can read in {path}. Folders inside it are not searched."
-                )
-            if other:
+                # Not a reason to stop: photos/* also names our own output folder.
+                empty = f"No photos I can read in {path}. Folders inside it are not searched."
+                if len(paths) == 1:
+                    raise Stop(empty)
+                say(empty)
+            elif other:
                 say(f"Skipping other files in {path}: {' '.join(sorted(other))}")
             photos += found
         elif path.is_file():
             photos.append(path)
         else:
             raise Stop(f"No such photo or folder: {path}")
+    if not photos:
+        raise Stop("No photos I can read in any of these folders.")
     return list(dict.fromkeys(p.resolve() for p in photos))
 
 

@@ -20,7 +20,7 @@ source .venv/bin/activate
 pip install .
 ```
 
-On Windows, the third and fourth lines are `py -m venv .venv` and `.venv\Scripts\activate`. On Ubuntu and Debian you may need `sudo apt install python3-venv` first. In a new terminal, activate again before you use `recognize`.
+On Windows, the third and fourth lines are `py -m venv .venv` and `.venv\Scripts\activate`. If PowerShell refuses the second, use the Command Prompt (`cmd`). On Ubuntu and Debian you may need `sudo apt install python3-venv` first. In a new terminal, activate again before you use `recognize`.
 
 `pip` picks a PyTorch build for you, which is not always the right one. On Windows with an NVIDIA card, first install torch and torchvision with the CUDA command from [pytorch.org](https://pytorch.org/get-started/locally/), or everything runs on the CPU. On Linux without an NVIDIA card, this before `pip install .` saves a few GB of download:
 
