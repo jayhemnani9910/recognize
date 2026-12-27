@@ -107,6 +107,16 @@ def test_viz_colors_only_the_masks(workdir):
     assert not close(out.getpixel((30, 10)), PHOTO)
 
 
+def test_viz_turns_a_phone_photo_upright(workdir):
+    pytest.importorskip("matplotlib").use("Agg")
+    img = Image.new("RGB", (W * 2, H * 4), PHOTO)
+    exif = img.getexif()
+    exif[0x0112] = 6  # turn 90 degrees
+    img.save(workdir / "phone.jpeg", exif=exif)
+    run("viz_sam3_image.py", "--image", "phone.jpeg")
+    assert Image.open(workdir / "data" / "output_masks.png").size == (H * 4, W * 2)
+
+
 def test_viz_makes_the_output_folder(workdir):
     pytest.importorskip("matplotlib").use("Agg")
     image = workdir / "elsewhere.jpeg"
@@ -114,42 +124,3 @@ def test_viz_makes_the_output_folder(workdir):
     (workdir / "data").rmdir()
     run("viz_sam3_image.py", "--image", str(image))
     assert (workdir / "data" / "output_masks.png").exists()
-
-
-class FakeHFModel(FakeModel):
-    def eval(self):
-        return self
-
-    def __call__(self, **inputs):
-        return inputs
-
-
-class FakeInputs(dict):
-    def to(self, device):
-        return self
-
-
-class FakeHFProcessor:
-    def __call__(self, images, text, return_tensors):
-        return FakeInputs(size=images.size, original_sizes=torch.tensor([[H, W]]))
-
-    def post_process_instance_segmentation(self, outputs, **kwargs):
-        out = FakeProcessor(None).set_text_prompt("", outputs)
-        return [out]
-
-
-def test_transformers_prints_detections(tmp_path, monkeypatch, capsys):
-    fake = types.ModuleType("transformers")
-    fake.Sam3Model = types.SimpleNamespace(from_pretrained=lambda name: FakeHFModel())
-    fake.Sam3Processor = types.SimpleNamespace(
-        from_pretrained=lambda name: FakeHFProcessor()
-    )
-    monkeypatch.setitem(sys.modules, "transformers", fake)
-    image = tmp_path / "image.jpeg"
-    Image.new("RGB", (W, H), PHOTO).save(image)
-    monkeypatch.setattr(sys, "argv", list(sys.argv))
-
-    run("run_sam3_transformers.py", "--image", str(image))
-    out = capsys.readouterr().out
-    assert "masks: 2" in out
-    assert "0: score 0.90  box (2, 2, 12, 18)" in out

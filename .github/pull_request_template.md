@@ -6,4 +6,4 @@
 
 - [ ] `ruff check` and `ruff format --check` pass
 - [ ] `pytest` passes
-- [ ] Ran the changed script on an image (say which GPU), if you have one
+- [ ] Ran the real model on a few photos (say which GPU or CPU), if you can

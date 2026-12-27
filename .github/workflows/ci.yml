@@ -19,10 +19,26 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
 
-  imports:
-    # SAM 3 needs CUDA and gated weights, so CI can't run the model.
-    # This checks that the install resolves and the scripts' imports load,
-    # then runs the tests against a fake SAM 3.
+  command:
+    # CI has no GPU and no access to the gated weights, so the tests use a fake
+    # SAM 3, plus the real transformers class with small random weights.
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+      - run: pip install . pytest
+      - run: recognize --help
+      - run: pytest tests/test_recognize.py tests/test_real_model_class.py
+
+  sam3-scripts:
+    # Checks that the sam3 submodule installs and the two scripts' imports load,
+    # then runs the scripts against a fake SAM 3.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -34,6 +50,6 @@ jobs:
       - run: pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
       - run: pip install triton einops decord pycocotools psutil matplotlib pytest -e ./sam3
       - run: python -c "from sam3.model_builder import build_sam3_image_model; from sam3.model.sam3_image_processor import Sam3Processor; import matplotlib.pyplot"
-      - run: pytest
+      - run: pytest tests/test_scripts.py
         env:
           MPLBACKEND: Agg
