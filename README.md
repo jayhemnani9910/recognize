@@ -40,13 +40,13 @@ One photo:
 recognize street.jpg -p person
 ```
 
-Folders, and several things at once:
+Folders, and several things at once. Other prompts need their own output folder:
 
 ```
-recognize photos/ more/ -p person -p "red car"
+recognize photos/ more/ -p person -p "red car" -o trip
 ```
 
-Another output folder, and only scores from 0.7 up:
+Only scores from 0.7 up:
 
 ```
 recognize photos/ -p dog -o dogs -t 0.7
