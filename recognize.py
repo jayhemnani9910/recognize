@@ -17,9 +17,8 @@ from PIL import Image, ImageDraw, ImageFont
 from pillow_heif import register_heif_opener
 
 register_heif_opener()  # iPhone photos
-Image.MAX_IMAGE_PIXELS = (
-    300_000_000  # Pillow stops at twice this; phones reach 200 million
-)
+# Pillow stops at twice this. Phones reach 200 million.
+Image.MAX_IMAGE_PIXELS = 300_000_000
 
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic"}
 # What the EXIF orientation tag asks for.
@@ -267,8 +266,7 @@ class Results:
         self.check_alone()
         # Write next to the file, then swap: a crash never leaves half a file.
         part = self.file.with_suffix(".json.part")
-        text = json.dumps(self.data, indent=1, ensure_ascii=False)
-        part.write_text(text + "\n", encoding="utf-8")
+        part.write_text(self.text(), encoding="utf-8")
         for wait in (0.1, 0.5, 2, None):
             try:
                 os.replace(part, self.file)
@@ -280,6 +278,13 @@ class Results:
         self.saved = stamp(self.file)
         for sub in ("marked", "masks"):
             (self.folder / sub).mkdir(exist_ok=True)
+
+    def text(self):
+        """The data as JSON, one line per photo: easy to read, and quick with many photos."""
+        rest = {key: value for key, value in self.data.items() if key != "photos"}
+        head = json.dumps(rest, ensure_ascii=False)[:-1]
+        lines = [json.dumps(photo, ensure_ascii=False) for photo in self.data["photos"]]
+        return f'{head}, "photos": [\n' + ",\n".join(lines) + "\n]}\n"
 
     def save_csv(self):
         """Write results.csv. False if another program, like Excel, has it open."""

@@ -438,7 +438,7 @@ def test_a_changed_results_file_cannot_delete_outside_the_folder(photos, tmp_pat
     good = file.read_text()
     file.write_text(good.replace("masks/a_1.png", "masks/../../photos/b.png"))
     assert run(photos, "-p", "dog") == 2
-    file.write_text(good.replace('"photos"', '"unfinished": "../x",\n"photos"'))
+    file.write_text(good.replace('"photos":', '"unfinished": "../x", "photos":', 1))
     assert run(photos, "-p", "dog") == 2
     assert (photos / "b.png").exists()
 

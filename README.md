@@ -55,7 +55,7 @@ recognize-out/
   results.csv            one row per match, opens in a spreadsheet
 ```
 
-A photo in `results.json`:
+`results.json` has one line per photo. Spread out, a photo looks like this:
 
 ```json
 {
