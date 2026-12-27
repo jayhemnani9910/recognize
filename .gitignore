@@ -42,6 +42,7 @@ htmlcov/
 data/
 outputs/
 results/
+recognize-out/
 
 # ML Models (SAM3 and others - large files)
 *.pt
@@ -57,3 +58,4 @@ Thumbs.db
 # /audit outputs
 graphify-out/
 .audit/
+.proj/

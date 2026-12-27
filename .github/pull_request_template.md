@@ -5,4 +5,5 @@
 **How I tested it**
 
 - [ ] `ruff check` and `ruff format --check` pass
-- [ ] Ran the changed script on an image (say which GPU)
+- [ ] `pytest` passes
+- [ ] Ran the real model on a few photos (say which GPU or CPU), if you can

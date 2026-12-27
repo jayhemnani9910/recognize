@@ -4,29 +4,60 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install ruff==0.16.10
-      - run: ruff check run_sam3_image.py viz_sam3_image.py
-      - run: ruff format --check run_sam3_image.py viz_sam3_image.py
+      - run: pip install ruff==0.17.7
+      - run: ruff check .
+      - run: ruff format --check .
 
-  imports:
-    # SAM 3 needs CUDA and gated weights, so CI can't run the model.
-    # This checks that the install resolves and the scripts' imports load.
+  command:
+    # CI has no GPU and no access to the gated weights, so the tests use a fake
+    # SAM 3, plus the real transformers class with small random weights.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.13"]
+        include:
+          - os: windows-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.13"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+      - run: pip install . pytest
+      - run: recognize --help
+      - run: pytest tests/test_recognize.py tests/test_real_model_class.py
+
+  sam3-scripts:
+    # Checks that the sam3 submodule installs and the two scripts' imports load,
+    # then runs the scripts against a fake SAM 3.
+    # The pinned sam3 uses torch.jit.script, which torch 2.16 removed.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-      - run: pip install triton einops decord pycocotools psutil matplotlib -e ./sam3
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu "torch<2.16" torchvision
+      - run: pip install "torch<2.16" triton einops decord pycocotools psutil matplotlib pytest -e ./sam3
       - run: python -c "from sam3.model_builder import build_sam3_image_model; from sam3.model.sam3_image_processor import Sam3Processor; import matplotlib.pyplot"
+      - run: pytest tests/test_scripts.py
+        env:
+          MPLBACKEND: Agg
