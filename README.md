@@ -114,28 +114,11 @@ Starting up takes about 10 seconds, once per run. After that a 1500 px photo tak
 
 NVIDIA cards that can (RTX 30 series and newer) run in half precision, three times as fast. Scores move a little: by 0.02 at most on 16 test photos, and 1 of 297 matches ended up on the other side of the cutoff.
 
-## The sam3 scripts
-
-`run_sam3_image.py` and `viz_sam3_image.py` do the same for one JPG or PNG photo through Meta's own [sam3](https://github.com/facebookresearch/sam3) package, a git submodule pinned at `84cc43b`. They need Linux, an NVIDIA GPU, Python 3.12 and a PyTorch older than 2.16:
-
-```
-git submodule update --init
-pip install "torch<2.16" torchvision einops decord pycocotools psutil matplotlib -e ./sam3
-python run_sam3_image.py --image street.jpg --prompt "red car"
-python viz_sam3_image.py --image street.jpg --prompt "red car"
-```
-
-The first prints scores and boxes, the second saves `data/output_masks.png`.
-
-Their scores are not the same as `recognize`'s, which uses the Hugging Face version of SAM 3. On one photo of six people both found the same six boxes, scored about 0.6 by `sam3` and 0.9 by `recognize`.
-
-`models/facebook-sam3/` holds the config, tokenizer files, model card and license from the Hugging Face model repo. Nothing here reads them.
-
 ## Credits and license
 
 The code in this repo is MIT, see [LICENSE](LICENSE).
 
-SAM 3 is by Meta AI Research. Its code (the `sam3/` submodule), the weights and the files in `models/facebook-sam3/` are under Meta's [SAM License](models/facebook-sam3/LICENSE), which has its own terms and use restrictions. MIT does not cover them.
+SAM 3 is by Meta AI Research. The weights are under Meta's [SAM License](https://huggingface.co/facebook/sam3/blob/main/LICENSE), which has its own terms and use restrictions. MIT does not cover them.
 
 ## Contributing
 
