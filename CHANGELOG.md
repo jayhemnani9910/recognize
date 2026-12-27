@@ -9,21 +9,17 @@ All notable changes to this project are documented here. The format follows [Kee
 - A stopped run goes on when the same command is given again.
 - `pyproject.toml`, so `pip install .` works.
 - CI also runs the tests and checks the install on two Python versions.
-- Tests that run the command and both scripts on CPU against a fake SAM 3, so contributors can check changes without a GPU or the gated weights.
-- `--image` and `--prompt` options on both scripts.
-- `run_sam3_image.py` prints the score and box of each detection.
-- `viz_sam3_image.py` draws each box and score next to its mask.
+- Tests that run the command on CPU against a fake SAM 3, so contributors can check changes without a GPU or the gated weights.
 
 ### Changed
+- Half precision on NVIDIA cards that support it, about three times as fast.
 - README rewritten around the `recognize` command, with tested install lines and the gated-weights requirement.
 
 ### Fixed
 - Photos with a rotation tag, like most phone photos, were processed sideways.
-- `viz_sam3_image.py` took half a minute and 3 GB of memory on a 12 megapixel photo.
-- Both scripts pass `device` to `Sam3Processor`.
-- `viz_sam3_image.py` creates `data/` if it is missing.
-- `viz_sam3_image.py` colored the whole image for every mask, which hid the photo. It now colors only the masked pixels, one color per mask.
-- `viz_sam3_image.py` saved a 640x480 figure with white margins. It now saves the overlay at the image's own size.
+
+### Removed
+- `run_sam3_image.py`, `viz_sam3_image.py`, the `sam3` submodule and the files in `models/facebook-sam3/`. The `recognize` command does their job.
 
 ## [0.1.0] - 2026-11-06
 
