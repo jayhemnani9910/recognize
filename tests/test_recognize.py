@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -27,7 +28,7 @@ class Inputs(dict):
 
 class FakeProcessor:
     @classmethod
-    def from_pretrained(cls, name):
+    def from_pretrained(cls, name, **options):
         return cls()
 
     def __call__(self, images=None, text=None, return_tensors=None):
@@ -42,7 +43,7 @@ class FakeModel:
     photos = 0
 
     @classmethod
-    def from_pretrained(cls, name):
+    def from_pretrained(cls, name, **options):
         FakeModel.loads += 1
         return cls()
 
@@ -292,7 +293,7 @@ def test_photo_that_changed_leaves_no_old_files(photos, tmp_path):
 
 
 def test_denied_model_explains_what_to_do(photos, monkeypatch, capsys):
-    def denied(name):
+    def denied(name, **options):
         raise OSError("You are trying to access a gated repo.")
 
     with monkeypatch.context() as m:
@@ -405,3 +406,216 @@ def test_iphone_photo(photos):
     photo = by_name(results())["IMG_1.HEIC"]
     assert (photo["width"], photo["height"]) == (H, W)
     assert len(photo["matches"]) == 2
+
+
+def saved_files(folder="recognize-out"):
+    out = Path(folder)
+    return sorted(
+        f"{sub}/{f.name}" for sub in ("marked", "masks") for f in (out / sub).iterdir()
+    )
+
+
+def test_stop_in_the_middle_of_a_photo_leaves_no_old_masks(photos, monkeypatch):
+    real = recognize.Marker.add
+
+    def stop_after_two(self, *args):
+        real(self, *args)
+        if len(self.labels) == 2:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(recognize.Marker, "add", stop_after_two)
+        assert run(photos / "a.jpg", "-p", "dog") == 130
+    assert saved_files() == ["masks/a_1.png", "masks/a_2.png"]
+    # Another word that finds nothing, and another photo.
+    assert run(photos / "b.png", "-p", "nothing") == 0
+    assert saved_files() == ["marked/b.jpg"]
+
+
+def test_a_changed_results_file_cannot_delete_outside_the_folder(photos, tmp_path):
+    assert run(photos, "-p", "dog") == 0
+    file = tmp_path / "recognize-out" / "results.json"
+    good = file.read_text()
+    file.write_text(good.replace("masks/a_1.png", "masks/../../photos/b.png"))
+    assert run(photos, "-p", "dog") == 2
+    file.write_text(good.replace('"photos"', '"unfinished": "../x",\n"photos"'))
+    assert run(photos, "-p", "dog") == 2
+    assert (photos / "b.png").exists()
+
+
+def test_csv_has_the_same_as_json(photos, tmp_path):
+    assert run(photos, "-p", "dog", "-p", 'red "car", big') == 0
+    raw = (tmp_path / "recognize-out" / "results.csv").read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")  # so Excel reads the letters right
+    rows = list(csv.DictReader(raw.decode("utf-8-sig").splitlines()))
+    right = [
+        {
+            "photo": p["photo"],
+            "match": str(m["match"]),
+            "word": m["word"],
+            "score": str(m["score"]),
+            **{k: str(v) for k, v in zip(("x0", "y0", "x1", "y1"), m["box"])},
+            "area": str(m["area"]),
+            "mask": m["mask"],
+        }
+        for p in results()["photos"]
+        for m in p["matches"]
+    ]
+    assert rows == right and len(rows) == 8
+
+
+def test_csv_open_in_another_program(photos, monkeypatch, capsys):
+    def locked(self, path):
+        raise PermissionError("in use")
+
+    with monkeypatch.context() as m:
+        m.setattr(recognize.Results, "write_csv", locked)
+        assert run(photos, "-p", "dog") == 1
+    assert "Close it" in capsys.readouterr().out
+    assert run(photos, "-p", "dog") == 0
+    assert Path("recognize-out/results.csv").exists()
+
+
+def test_edited_photo_and_failed_photo_are_done_again(photos):
+    broken = photos / "c.jpg"
+    broken.write_bytes(b"x")
+    assert run(photos, "-p", "dog") == 1
+    broken.write_bytes((photos / "a.jpg").read_bytes())
+    os.utime(photos / "b.png", (1, 1))  # same size, other time
+    assert run(photos, "-p", "dog") == 0
+    assert FakeModel.photos == 4
+    assert "error" not in by_name(results())["c.jpg"]
+
+
+def test_drawing():
+    img = Image.new("RGB", (300, 200), "white")
+    marker = recognize.Marker(img)
+    empty = np.zeros((200, 300), bool)
+    for i in range(12):  # more matches than colors, and masks with nothing in them
+        marker.add(empty, [i * 5, 100, i * 5 + 100, 150], "word")
+    marker.add(empty, [200, 120, 300, 200], "")  # touches the right and bottom edges
+    picture = np.array(marker.picture())
+    edge = np.array(recognize.COLORS[12 % len(recognize.COLORS)])
+    assert (picture[150, 299] == edge).all()
+    assert (picture[199, 250] == edge).all()
+
+
+def test_labels_do_not_hide_each_other():
+    marker = recognize.Marker(Image.new("RGB", (300, 200), "white"))
+    for word in ("car", "red car", "vehicle"):  # three words, one object
+        marker.add(np.zeros((200, 300), bool), [50, 50, 200, 150], word)
+    picture = np.array(marker.picture()).reshape(-1, 3)
+    for color in recognize.COLORS[:3]:
+        assert (picture == color).all(1).sum() > 100
+
+
+def test_several_words_are_named_on_the_picture(photos, monkeypatch):
+    labels = []
+    real = recognize.Marker.add
+    monkeypatch.setattr(
+        recognize.Marker,
+        "add",
+        lambda self, mask, box, label: (
+            labels.append(label),
+            real(self, mask, box, label),
+        ),
+    )
+    assert run(photos / "a.jpg", "-p", "dog", "-p", "cat") == 0
+    assert labels == ["1 dog 0.90", "2 dog 0.60", "3 cat 0.90", "4 cat 0.60"]
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["photos", "-p", " "], "empty"),
+        (["empty", "-p", "dog"], "No photos"),
+        (["photos", "-p", "dog", "--model", "broken"], "Can't load the model broken"),
+        (["used/masks/a.png", "-p", "dog", "-o", "used"], "inside"),
+        (["photos", "-p", "dog", "-o", "with-csv"], "something else"),
+    ],
+)
+def test_wrong_commands(photos, tmp_path, monkeypatch, capsys, args, message):
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "used" / "masks").mkdir(parents=True)
+    Image.new("L", (4, 4)).save(tmp_path / "used" / "masks" / "a.png")
+    (tmp_path / "with-csv").mkdir()
+    (tmp_path / "with-csv" / "results.csv").write_text("mine")
+    real = FakeModel.from_pretrained
+
+    def load(name, **options):
+        if name == "broken":
+            raise ValueError("bad file")
+        return real(name, **options)
+
+    monkeypatch.setattr(FakeModel, "from_pretrained", load)
+    assert run(*args) == 2
+    assert message in capsys.readouterr().err
+    assert (tmp_path / "with-csv" / "results.csv").read_text() == "mine"
+
+
+def test_threshold_must_be_a_score(photos):
+    with pytest.raises(SystemExit) as stop:
+        run(photos, "-p", "dog", "-t", "50")
+    assert stop.value.code == 2
+
+
+def test_doubles_count_once(photos):
+    (photos / "._a.jpg").write_bytes(b"x")  # macOS leaves these behind
+    assert run(photos, photos / "a.jpg", "-p", "dog", "-p", "dog ") == 0
+    assert len(results()["photos"]) == 2
+    assert results()["words"] == ["dog"]
+
+
+def test_output_that_cannot_be_written(photos, capsys):
+    assert run(photos, "-p", "dog", "-o", photos / "a.jpg") == 1
+    assert "a.jpg" in capsys.readouterr().err
+
+
+def test_model_on_this_computer_needs_no_internet(photos, monkeypatch):
+    asked = []
+    real = FakeModel.from_pretrained
+
+    def load(name, local_files_only=False):
+        asked.append(local_files_only)
+        if local_files_only and len(asked) == 1:
+            raise OSError("not here")
+        return real(name)
+
+    monkeypatch.setattr(FakeModel, "from_pretrained", load)
+    assert run(photos, "-p", "dog") == 0
+    assert asked == [True, False]
+
+
+def test_not_enough_memory_on_the_cpu(photos, monkeypatch, capsys):
+    def full(self, pixels):
+        raise RuntimeError("DefaultCPUAllocator: can't allocate memory")
+
+    monkeypatch.setattr(FakeModel, "get_vision_features", full)
+    assert run(photos, "-p", "dog") == 1
+    assert "not enough memory" in capsys.readouterr().err
+
+
+def test_picks_the_gpu_if_there_is_one(monkeypatch):
+    for gpu, used in ((True, "cuda"), (False, "cpu")):
+        monkeypatch.setattr(torch.cuda, "is_available", lambda gpu=gpu: gpu)
+        assert recognize.Detector("facebook/sam3", "auto").device == used
+
+
+def test_cuda_without_a_card(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    with pytest.raises(recognize.Stop, match="NVIDIA"):
+        recognize.Detector("facebook/sam3", "cuda")
+
+
+def test_label_is_written_and_the_whole_mask_is_colored():
+    mask = np.zeros((200, 300), bool)
+    mask[100:120, 100:130] = True
+    marker = recognize.Marker(Image.new("RGB", (300, 200), "black"))
+    marker.add(mask, [100, 100, 130, 120], "7")
+    assert (marker.pixels.any(2) == mask).all()
+    assert (np.array(marker.picture()) > 200).all(2).any()  # white text
+
+
+def test_another_model_needs_another_folder(photos):
+    assert run(photos, "-p", "dog") == 0
+    assert run(photos, "-p", "dog", "--model", "other/model") == 2

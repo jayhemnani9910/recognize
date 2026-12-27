@@ -7,7 +7,9 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +17,9 @@ from PIL import Image, ImageDraw, ImageFont
 from pillow_heif import register_heif_opener
 
 register_heif_opener()  # iPhone photos
+Image.MAX_IMAGE_PIXELS = (
+    300_000_000  # Pillow stops at twice this; phones reach 200 million
+)
 
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic"}
 # What the EXIF orientation tag asks for.
@@ -59,9 +64,14 @@ class Detector:
         elif device == "cuda" and not torch.cuda.is_available():
             raise Stop("PyTorch can't see an NVIDIA GPU. Leave out --device cuda.")
         try:
-            self.processor = transformers.Sam3Processor.from_pretrained(model)
-            self.model = transformers.Sam3Model.from_pretrained(model)
-        except OSError as error:
+            try:
+                # Without this, a model that is already here still waits for the internet.
+                self.load(transformers, model, local_files_only=True)
+            except OSError:
+                self.load(transformers, model)
+        except (MemoryError, RuntimeError):
+            raise
+        except Exception as error:
             if "gated" in str(error):
                 raise Stop(
                     f"The {model} weights are gated. Ask for access at "
@@ -70,22 +80,27 @@ class Detector:
             raise Stop(f"Can't load the model {model}: {error}") from error
         self.model.to(self.device).eval()
 
+    def load(self, transformers, model, **options):
+        self.processor = transformers.Sam3Processor.from_pretrained(model, **options)
+        self.model = transformers.Sam3Model.from_pretrained(model, **options)
+
     def find(self, img, words, threshold):
         """Yield (word, score, box, mask) for each match, best first per word."""
         torch = self.torch
         w, h = img.size
+        texts = [self.processor(text=word, return_tensors="pt") for word in words]
+        for word, text in zip(words, texts):
+            if text["input_ids"].shape[1] > 32:
+                raise Stop(f"This prompt is too long, use a short phrase: {word}")
         with torch.inference_mode():
             pixels = self.processor(images=img, return_tensors="pt")["pixel_values"]
             # The photo is encoded once, however many words there are.
             vision = self.model.get_vision_features(pixels.to(self.device))
-            for word in words:
-                text = self.processor(text=word, return_tensors="pt").to(self.device)
-                if text["input_ids"].shape[1] > 32:
-                    raise Stop(f"This prompt is too long, use a short phrase: {word}")
-                out = self.model(vision_embeds=vision, **text)
+            for word, text in zip(words, texts):
+                out = self.model(vision_embeds=vision, **text.to(self.device))
                 scores = out.pred_logits[0].sigmoid() * out.presence_logits[0].sigmoid()
                 for i in scores.argsort(descending=True).tolist():
-                    if scores[i] <= threshold:
+                    if scores[i] < threshold:
                         break
                     # Masks are scaled up one at a time: a big photo with many
                     # matches would not fit in GPU memory all at once.
@@ -123,11 +138,22 @@ class Marker:
         size = max(img.size)
         line = max(1, round(size / 500))
         font = ImageFont.load_default(max(10, size / 60))
-        for (x0, y0, x1, y1), label, color in self.labels:
-            draw.rectangle((x0, y0, x1, y1), outline=color, width=line)
+        right, bottom = img.width - 1, img.height - 1
+        for (x0, y0, x1, y1), _, color in self.labels:
+            corners = (x0, y0, max(x0, min(x1, right)), max(y0, min(y1, bottom)))
+            draw.rectangle(corners, outline=color, width=line)
+        # Labels go on top of all boxes, and move down to where they hide no other label.
+        placed = []
+        for (x0, y0, _, _), label, color in self.labels:
             _, _, tw, th = draw.textbbox((0, 0), label, font=font)
             tx = max(0, min(x0, img.width - tw))
-            ty = max(0, y0 - th)
+            top = ty = max(0, y0 - th)
+            for px, py, pw, ph in sorted(placed, key=lambda box: box[1]):
+                if tx < px + pw and px < tx + tw and ty < py + ph and py < ty + th:
+                    ty = py + ph + 1
+            if ty + th > img.height:
+                ty = top
+            placed.append((tx, ty, tw, th))
             draw.rectangle((tx, ty, tx + tw, ty + th), fill=color)
             draw.text((tx, ty), label, fill="white", font=font)
         return img
@@ -143,6 +169,7 @@ class Results:
         self.saved = stamp(self.file) if self.file.exists() else None
         if self.file.exists():
             self.data = self.load(settings)
+            self.clear(self.data.pop("unfinished", None))
         elif (folder / "results.csv").exists() or any(
             (folder / sub).is_dir() and any((folder / sub).iterdir())
             for sub in ("marked", "masks")
@@ -156,11 +183,15 @@ class Results:
         try:
             data = json.loads(self.file.read_text(encoding="utf-8"))
             old = {key: data[key] for key in settings}
-            data["photos"]
+            paths = {path for p in data["photos"] for path in files_of(p)}
+            paths.add(f"marked/{data.get('unfinished')}")
+            # These get deleted when a photo is done again, so never outside the folder.
+            if not all(re.fullmatch(r"(marked|masks)/[^/\\]+", p) for p in paths):
+                raise ValueError
         except (ValueError, KeyError, TypeError):
             raise Stop(f"{self.file} is not from recognize. Pick another -o folder.")
         if not any("marked" in p for p in data["photos"]):
-            return {**settings, "photos": []}
+            return {**data, **settings, "photos": []}
         if old != settings:
             raise Stop(
                 f"{self.folder} holds a run with other settings: {old}\n"
@@ -191,17 +222,39 @@ class Results:
             name = f"{stem}-{n}"
         return name
 
-    def forget(self, photo):
-        """Drop what an earlier run saved for a photo that is done again."""
+    def begin(self, photo):
+        """Drop what an earlier run saved for this photo, and give the name for its files."""
         old = self.photos.pop(readable(photo), None)
         if old:
             self.data["photos"].remove(old)
-            self.save()
-            for path in files_of(old):
-                (self.folder / path).unlink(missing_ok=True)
+        name = Path(old["marked"]).stem if old and "marked" in old else None
+        name = name or self.name_for(photo)
+        # If the run stops halfway through this photo, the next one clears its files.
+        self.data["unfinished"] = name
+        self.save()
+        self.clear(name)
+        for path in files_of(old or {}):
+            (self.folder / path).unlink(missing_ok=True)
+        return name
+
+    def clear(self, name):
+        if name is None:
+            return
+        n = 0
+        while self.mask_file(name, n + 1).exists():
+            n += 1
+        # Last one first: stopped here, the rest are still found next time.
+        for i in range(n, 0, -1):
+            self.mask_file(name, i).unlink()
+        for ending in ("jpg", "png"):
+            (self.folder / f"marked/{name}.{ending}").unlink(missing_ok=True)
+
+    def mask_file(self, name, n):
+        return self.folder / f"masks/{name}_{n}.png"
 
     def add(self, record):
         self.data["photos"].append(record)
+        self.data.pop("unfinished", None)
         self.photos[record["photo"]] = record
         self.save()
 
@@ -216,14 +269,30 @@ class Results:
         part = self.file.with_suffix(".json.part")
         text = json.dumps(self.data, indent=1, ensure_ascii=False)
         part.write_text(text + "\n", encoding="utf-8")
-        os.replace(part, self.file)
+        for wait in (0.1, 0.5, 2, None):
+            try:
+                os.replace(part, self.file)
+                break
+            except PermissionError:  # Windows, while another program has it open
+                if wait is None:
+                    raise
+                time.sleep(wait)
         self.saved = stamp(self.file)
         for sub in ("marked", "masks"):
             (self.folder / sub).mkdir(exist_ok=True)
 
     def save_csv(self):
+        """Write results.csv. False if another program, like Excel, has it open."""
         self.check_alone()
         path = self.folder / "results.csv"
+        try:
+            self.write_csv(path)
+        except PermissionError:
+            say(f"Can't write {path}. Close it and give the same command again.")
+            return False
+        return True
+
+    def write_csv(self, path):
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             out = csv.writer(f)
             out.writerow(
@@ -276,7 +345,7 @@ def list_photos(paths):
                 f for f in path.iterdir() if f.is_file() and not f.name.startswith(".")
             ]
             found = sorted(f for f in files if f.suffix.lower() in PHOTO_TYPES)
-            other = {f.suffix.lower() for f in files} - PHOTO_TYPES
+            other = {f.suffix.lower() or f.name for f in files} - PHOTO_TYPES
             if not found:
                 raise Stop(
                     f"No photos I can read in {path}. Folders inside it are not searched."
@@ -310,14 +379,13 @@ def open_photo(path):
         return img if turn is None else img.transpose(turn)
 
 
-def mark_photo(photo, changed, img, detector, words, threshold, results):
-    name = results.name_for(photo)
+def mark_photo(photo, changed, img, name, detector, words, threshold, results):
     marker = Marker(img)
     matches = []
     found = detector.find(img, words, threshold)
     for n, (word, score, box, mask) in enumerate(found, 1):
-        mask_path = f"masks/{name}_{n}.png"
-        Image.fromarray(mask.astype(np.uint8) * 255).save(results.folder / mask_path)
+        mask_file = results.mask_file(name, n)
+        Image.fromarray(mask.astype(np.uint8) * 255).save(mask_file)
         label = f"{n} {word} {score:.2f}" if len(words) > 1 else f"{n}  {score:.2f}"
         marker.add(mask, box, label)
         matches.append(
@@ -327,7 +395,7 @@ def mark_photo(photo, changed, img, detector, words, threshold, results):
                 "score": round(score, 4),
                 "box": [round(v, 1) for v in box],
                 "area": int(mask.sum()),
-                "mask": mask_path,
+                "mask": f"masks/{mask_file.name}",
             }
         )
     # A JPEG can't be longer than 65500 pixels.
@@ -368,7 +436,7 @@ def run(args):
     try:
         for i, photo in enumerate(todo, 1):
             step = f"[{i}/{len(todo)}] {readable(photo.name)}"
-            results.forget(photo)
+            name = results.begin(photo)
             try:
                 # Taken first: a photo that changes from here on is done again next time.
                 changed = stamp(photo)
@@ -383,18 +451,21 @@ def run(args):
                 detector = Detector(args.model, args.device)
                 say(f"Running on {detector.device}")
             record = mark_photo(
-                photo, changed, img, detector, words, args.threshold, results
+                photo, changed, img, name, detector, words, args.threshold, results
             )
             results.add(record)
             total += len(record["matches"])
             say(f"{step}: {len(record['matches'])} found")
     finally:
-        results.save_csv()
+        csv_saved = results.save_csv()
 
+    if not todo:
+        say("Nothing new to do.")
+        return 0 if csv_saved else 1
     say(f"{total} found in {len(todo) - failed} photos. Saved in {folder}")
     if failed:
         say(f"{failed} photos could not be read, see results.json")
-    return 1 if failed else 0
+    return 1 if failed or not csv_saved else 0
 
 
 def score(text):
@@ -445,14 +516,22 @@ def main(argv=None):
         # A full disk, a folder we may not write to.
         print(f"recognize: {error}", file=sys.stderr)
         return 1
-    except RuntimeError as error:
-        if "out of memory" not in str(error):
+    except (MemoryError, RuntimeError) as error:
+        text = str(error)
+        if "CUDA out of memory" in text:
+            print(
+                "recognize: not enough free GPU memory, SAM 3 needs about 4 GB. "
+                "Close other programs that use the GPU, or add --device cpu.",
+                file=sys.stderr,
+            )
+        elif isinstance(error, MemoryError) or "allocate memory" in text:
+            print(
+                "recognize: not enough memory, SAM 3 needs about 6 GB free. "
+                "Close other programs and give the same command again.",
+                file=sys.stderr,
+            )
+        else:
             raise
-        print(
-            "recognize: not enough free GPU memory, SAM 3 needs about 4 GB. "
-            "Close other programs that use the GPU, or add --device cpu.",
-            file=sys.stderr,
-        )
         return 1
     except KeyboardInterrupt:
         print("\nStopped. Run the same command again to go on.", file=sys.stderr)

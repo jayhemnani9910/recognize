@@ -81,11 +81,12 @@ A photo in `results.json`:
 - `modified` and `bytes` are the photo file's time and size, used to notice when it changes.
 - `box` is left, top, right, bottom in pixels. `area` is the number of pixels in the mask.
 - Phone photos are turned upright first. Sizes, boxes and masks all fit the upright photo.
+- Use English for the prompts, SAM 3 was trained on English phrases.
 - A photo with no match has an empty `matches`. A photo that can't be read has an `error` instead, and the rest still run.
 
 Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. Photos you delete or move keep their old results, so start with a new folder after that. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder.
 
-The exit code is 0 when every photo was processed, 1 when some could not be, and 2 when nothing ran because of a wrong path, a wrong option or a missing model.
+The exit code is 0 when every photo was processed, 1 when some could not be read or the run broke off (full disk, full memory), 2 when the command, the folder or the model is wrong, and 130 when you stop it.
 
 ## Speed
 
