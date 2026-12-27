@@ -78,7 +78,8 @@ class Detector:
         except Exception as error:
             if isinstance(error, RuntimeError) and "memory" in str(error):
                 raise
-            if "gated" in str(error):
+            # A name that doesn't exist gives "a private or gated repo".
+            if "gated" in str(error).replace("private or gated", ""):
                 raise Stop(
                     f"The {model} weights are gated. Ask for access at "
                     f"https://huggingface.co/{model}, then run: hf auth login"
@@ -640,6 +641,12 @@ def main(argv=None):
                 "recognize: not enough free GPU memory, SAM 3 needs about 5 GB. "
                 "Close other programs that use the GPU, or add --device cpu.",
                 file=sys.stderr,
+            )
+        elif "no kernel image" in text:
+            say(
+                "recognize: this PyTorch is too new for your NVIDIA card. "
+                "Add --device cpu.",
+                sys.stderr,
             )
         elif isinstance(error, MemoryError) or re.search(
             "allocate memory|not enough memory", text

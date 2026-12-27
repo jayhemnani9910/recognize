@@ -1037,3 +1037,22 @@ def test_closed_pipe_is_quiet(tmp_path):
 def test_list_in_one_prompt_gets_a_hint(photos, capsys):
     assert run(photos, "-p", "dog, cat") == 0
     assert "give each its own -p" in capsys.readouterr().out
+
+
+def test_mistyped_model_is_not_called_gated(photos, monkeypatch, capsys):
+    def load(name, **options):
+        raise OSError("If you are trying to access a private or gated repo, log in")
+
+    monkeypatch.setattr(FakeProcessor, "from_pretrained", load)
+    assert run(photos, "-p", "dog", "--model", "facebook/sam33") == 2
+    shown = capsys.readouterr().err
+    assert "Check the --model name" in shown and "Ask for access" not in shown
+
+
+def test_card_too_old_for_pytorch(photos, monkeypatch, capsys):
+    def old(*args):
+        raise RuntimeError("CUDA error: no kernel image is available for execution")
+
+    monkeypatch.setattr(FakeModel, "get_vision_features", old)
+    assert run(photos, "-p", "dog") == 1
+    assert "--device cpu" in capsys.readouterr().err
