@@ -415,6 +415,9 @@ def list_photos(paths):
 
 def open_photo(path):
     with Image.open(path, formats=FORMATS) as img:
+        if img.format == "TIFF" and path.suffix.lower() not in PHOTO_TYPES:
+            # Camera raw files look like TIFF, and only their tiny preview would be read.
+            raise ValueError("camera raw files don't work, export it as JPG or TIFF")
         img.load()
         profile = img.info.get("icc_profile")
         # Phones save photos sideways with a tag that says how to turn them.

@@ -56,7 +56,7 @@ recognize photos/ -p dog -o dogs -t 0.7
 | `--device` | `auto`, `cuda` or `cpu` | `auto` |
 | `--model` | Hugging Face id or a local folder | `facebook/sam3` |
 
-It reads JPG, PNG, HEIC (iPhone), WebP, BMP and TIFF, only the first page or frame of each. Folders inside a folder are not searched.
+It reads JPG, PNG, HEIC (iPhone), WebP, BMP and TIFF, only the first page or frame of each. Export camera raw files (NEF, CR2, DNG) as JPG first. Folders inside a folder are not searched.
 
 ## What you get
 

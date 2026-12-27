@@ -920,3 +920,12 @@ def test_stop_while_old_files_go_leaves_nothing_behind(photos, tmp_path, monkeyp
     listed |= {m["mask"] for p in results()["photos"] for m in p["matches"]}
     on_disk = {f.relative_to(out).as_posix() for f in out.glob("m*/*")}
     assert on_disk - listed == {"masks/a_9.png"}
+
+
+def test_camera_raw_file_is_refused(photos, tmp_path):
+    raw = tmp_path / "DSC_1.NEF"
+    Image.new("RGB", (160, 120)).save(raw, format="TIFF")
+    assert run(raw, photos, "-p", "dog") == 1
+    data = by_name(results())
+    assert "export it as JPG" in data["DSC_1.NEF"]["error"]
+    assert "matches" in data["a.jpg"]
