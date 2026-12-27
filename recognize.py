@@ -95,6 +95,7 @@ class Detector:
         """Yield (word, score, box, mask) for each match, best first per word."""
         torch = self.torch
         w, h = img.size
+        self.best = {}  # the top score of each word, also when it is under the threshold
         texts = [self.processor(text=word, return_tensors="pt") for word in words]
         for word, text in zip(words, texts):
             if text["input_ids"].shape[1] > 32:
@@ -106,6 +107,7 @@ class Detector:
             for word, text in zip(words, texts):
                 out = self.model(vision_embeds=vision, **text.to(self.device))
                 scores = out.pred_logits[0].sigmoid() * out.presence_logits[0].sigmoid()
+                self.best[word] = scores.max().item()
                 for i in scores.argsort(descending=True).tolist():
                     if scores[i] < threshold:
                         break
@@ -403,6 +405,9 @@ def open_photo(path):
             # See-through parts can hide any color. Show them white.
             img = img.convert("RGBA")
             img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img)
+        if img.mode != "RGB":
+            # The color profile only fits the colors before convert().
+            img.info.pop("icc_profile", None)
         img = img.convert("RGB")
         return img if turn is None else img.transpose(turn)
 
@@ -428,7 +433,9 @@ def mark_photo(photo, changed, img, name, detector, words, threshold, results):
         )
     # A JPEG can't be longer than 65500 pixels.
     marked = f"marked/{name}.{'jpg' if max(img.size) <= 65500 else 'png'}"
-    marker.picture().save(results.folder / marked, quality=92)
+    # Phones save colors in their own range. Without the profile they look dull.
+    profile = img.info.get("icc_profile")
+    marker.picture().save(results.folder / marked, quality=92, icc_profile=profile)
     return {
         "photo": readable(photo),
         "modified": changed[0],
@@ -483,7 +490,14 @@ def run(args):
             )
             results.add(record)
             total += len(record["matches"])
-            say(f"{step}: {len(record['matches'])} found")
+            seen = {m["word"] for m in record["matches"]}
+            near = [
+                f"{word} {best:.2f}"
+                for word, best in detector.best.items()
+                if word not in seen and best >= 0.1
+            ]
+            note = f" (under the threshold: {', '.join(near)})" if near else ""
+            say(f"{step}: {len(record['matches'])} found{note}")
     finally:
         csv_saved = results.save_csv()
 

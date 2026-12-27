@@ -81,7 +81,8 @@ recognize-out/
 - `modified` and `bytes` are the photo file's time and size, used to notice when it changes.
 - `box` is left, top, right, bottom in pixels. `area` is the number of pixels in the mask.
 - Phone photos are turned upright first. Sizes, boxes and masks all fit the upright photo.
-- Use English for the prompts, SAM 3 was trained on English phrases.
+- Use English for the prompts, SAM 3 was trained on English phrases. Try the singular first: on one test photo `shoe` found all 12 and `shoes` none.
+- When a word finds nothing, its best score is shown, like `0 found (under the threshold: shoes 0.39)`. Another word or a lower `-t` can help.
 - A photo with no match has an empty `matches`. A photo that can't be read has an `error` instead, and the rest still run.
 
 Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. Photos you delete or move keep their old results, so start with a new folder after that. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder.
@@ -90,7 +91,7 @@ The exit code is 0 when every photo was processed, 1 when some could not be read
 
 ## Speed
 
-Loading the model takes a few seconds, once per run. After that a 1500 px photo takes about 1.5 s on an RTX 3070 laptop GPU, and about 26 s on a laptop CPU (Core i7-11370H). Extra prompts are cheap, because each photo is encoded only once.
+Starting up takes about 10 seconds, once per run. After that a 1500 px photo takes about 1.5 s on an RTX 3070 laptop GPU, and about 26 s on a laptop CPU (Core i7-11370H). Extra prompts are cheap, because each photo is encoded only once.
 
 ## The sam3 scripts
 

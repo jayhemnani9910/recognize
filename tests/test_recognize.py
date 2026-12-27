@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 import recognize
 
@@ -667,3 +667,23 @@ def test_big_mask_is_colored_everywhere():
     marker.add(np.ones((1701, 7), bool), [0, 0, 7, 1701], "")
     assert (marker.pixels == marker.pixels[0, 0]).all()
     assert marker.pixels[0, 0].any()
+
+
+def test_near_miss_is_shown(photos, capsys):
+    assert run(photos / "a.jpg", "-p", "dog", "-t", "0.95") == 0
+    assert "0 found (under the threshold: dog 0.90)" in capsys.readouterr().out
+    assert run(photos / "a.jpg", "-p", "nothing", "-o", "other") == 0
+    assert "under" not in capsys.readouterr().out
+
+
+def test_color_profile_is_kept_only_when_it_fits(photos):
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    Image.new("RGB", (W, H), PHOTO).save(photos / "p3.jpg", icc_profile=profile)
+    Image.new("CMYK", (W, H)).save(photos / "print.jpg", icc_profile=profile)
+    assert run(photos, "-p", "dog") == 0
+    marked = {
+        name: Image.open("recognize-out/" + p["marked"]).info.get("icc_profile")
+        for name, p in by_name(results()).items()
+    }
+    assert marked["p3.jpg"] == profile
+    assert marked["print.jpg"] is None and marked["a.jpg"] is None
