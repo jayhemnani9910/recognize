@@ -14,7 +14,7 @@ dependencies = [
     "numpy",
     "pillow>=10.1",
     "pillow-heif>=0.22",
-    "torch",
+    "torch>=2.6",
     "torchvision",
     "transformers>=5.0",
 ]

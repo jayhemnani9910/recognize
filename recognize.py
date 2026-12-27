@@ -389,8 +389,9 @@ def files_of(record):
     return masks | ({record["marked"]} if "marked" in record else set())
 
 
-def say(text):
-    print(text, flush=True)
+def say(text, file=None):
+    # A file name can hold control codes, and those could change the whole terminal.
+    print(re.sub(r"[^\n\x20-\x7e\xa0-\U0010ffff]", "?", text), file=file, flush=True)
 
 
 def list_photos(paths):
@@ -603,11 +604,11 @@ def main(argv=None):
     try:
         return run(args)
     except Stop as stop:
-        print(f"recognize: {stop}", file=sys.stderr)
+        say(f"recognize: {stop}", sys.stderr)
         return 2
     except OSError as error:
         # A full disk, a folder we may not write to.
-        print(f"recognize: {error}", file=sys.stderr)
+        say(f"recognize: {error}", sys.stderr)
         return 1
     except (MemoryError, RuntimeError) as error:
         text = str(error)

@@ -960,3 +960,14 @@ def test_label_fits_on_a_long_screenshot():
     label = (pixels[4000:4999] == recognize.COLORS[0]).all(-1)
     assert label.any()
     assert not label[:, -1].any()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such names")
+def test_control_codes_in_names_stay_out_of_the_terminal(photos, capsys):
+    (photos / "a.jpg").rename(photos / "bad\x1b[2K\r\x9b.jpg")
+    (photos / "x.\x07odd").write_text("")
+    assert run(photos, "-p", "dog") == 0
+    assert run(photos / "no\x1bsuch", "-p", "dog") == 2
+    shown = "".join(capsys.readouterr())
+    assert "bad?[2K??.jpg" in shown and "no?such" in shown
+    assert not set(shown) & set("\x1b\r\x07\x9b")
