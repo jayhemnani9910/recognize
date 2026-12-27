@@ -10,10 +10,11 @@ recognize photos/ -p "red car"
 
 ## Install
 
-You need Python 3.10 or newer. An NVIDIA GPU with 5 GB of free memory makes it fast. Without one it runs on the CPU, slower, and needs about 5 GB of free RAM.
+You need Python 3.10 or newer. An NVIDIA GPU with 5 GB of free memory makes it fast. Without one it runs on the CPU, slower, and needs about 5 GB of free RAM. Macs need Apple silicon, and use the CPU.
 
 ```
-git clone https://github.com/jayhemnani9910/recognize && cd recognize
+git clone https://github.com/jayhemnani9910/recognize
+cd recognize
 pip install .
 ```
 
@@ -29,10 +30,22 @@ The SAM 3 weights are gated. Ask for access on the [facebook/sam3](https://huggi
 
 ## Usage
 
+One photo:
+
 ```
-recognize street.jpg -p person                  # one photo
-recognize photos/ more/ -p person -p "red car"  # folders, several things at once
-recognize photos/ -p dog -o dogs -t 0.7         # other output folder, only scores above 0.7
+recognize street.jpg -p person
+```
+
+Folders, and several things at once:
+
+```
+recognize photos/ more/ -p person -p "red car"
+```
+
+Another output folder, and only scores from 0.7 up:
+
+```
+recognize photos/ -p dog -o dogs -t 0.7
 ```
 
 | Option | What it does | Default |
@@ -82,7 +95,7 @@ recognize-out/
 - `box` is left, top, right, bottom in pixels. `area` is the number of pixels in the mask.
 - Phone photos are turned upright first. Sizes, boxes and masks all fit the upright photo.
 - Use English for the prompts, SAM 3 was trained on English phrases. Try the singular first: on one test photo `shoe` found all 12 and `shoes` none.
-- When a word finds nothing, its best score is shown, like `0 found (under the threshold: shoes 0.39)`. Another word or a lower `-t` can help.
+- When a word finds nothing but came close, its best score is shown, like `0 found (under the threshold: shoes 0.39)`. Another word or a lower `-t` can help.
 - A photo with no match has an empty `matches`. A photo that can't be read has an `error` instead, and the rest still run.
 
 Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. Photos you delete or move keep their old results, so start with a new folder after that. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder.
@@ -100,9 +113,11 @@ Starting up takes about 10 seconds, once per run. After that a 1500 px photo tak
 ```
 git submodule update --init
 pip install "torch<2.16" torchvision einops decord pycocotools psutil matplotlib -e ./sam3
-python run_sam3_image.py --image street.jpg --prompt "red car"   # prints scores and boxes
-python viz_sam3_image.py --image street.jpg --prompt "red car"   # saves data/output_masks.png
+python run_sam3_image.py --image street.jpg --prompt "red car"
+python viz_sam3_image.py --image street.jpg --prompt "red car"
 ```
+
+The first prints scores and boxes, the second saves `data/output_masks.png`.
 
 Their scores are not the same as `recognize`'s, which uses the Hugging Face version of SAM 3. On one photo of six people both found the same six boxes, scored about 0.6 by `sam3` and 0.9 by `recognize`.
 

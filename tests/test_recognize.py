@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import types
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -679,11 +680,41 @@ def test_near_miss_is_shown(photos, capsys):
 def test_color_profile_is_kept_only_when_it_fits(photos):
     profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
     Image.new("RGB", (W, H), PHOTO).save(photos / "p3.jpg", icc_profile=profile)
-    Image.new("CMYK", (W, H)).save(photos / "print.jpg", icc_profile=profile)
+    Image.new("RGBA", (W, H), PHOTO).save(photos / "shot.png", icc_profile=profile)
+    Image.new("RGB", (W, H), PHOTO).quantize().save(
+        photos / "pal.png", icc_profile=profile
+    )
+    printing = profile[:16] + b"CMYK" + profile[20:]
+    Image.new("CMYK", (W, H)).save(photos / "print.jpg", icc_profile=printing)
     assert run(photos, "-p", "dog") == 0
     marked = {
         name: Image.open("recognize-out/" + p["marked"]).info.get("icc_profile")
         for name, p in by_name(results()).items()
     }
-    assert marked["p3.jpg"] == profile
+    assert marked["p3.jpg"] == marked["shot.png"] == marked["pal.png"] == profile
     assert marked["print.jpg"] is None and marked["a.jpg"] is None
+
+
+def test_near_miss_is_never_rounded_up_to_the_threshold(photos, monkeypatch, capsys):
+    monkeypatch.setitem(globals(), "FOUND", [((0, 0, 1, 1), 0.4996)])
+    assert run(photos / "a.jpg", "-p", "dog") == 0
+    assert "(under the threshold: dog 0.49)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("hole", [-3.4e38, -9999, np.inf, np.nan])
+def test_measured_data_with_holes_keeps_its_detail(tmp_path, hole):
+    data = np.linspace(10, 20, 10000, dtype=np.float32).reshape(100, 100)
+    data[0, 0] = hole
+    Image.fromarray(data).save(tmp_path / "map.tif")
+    seen = np.array(recognize.open_photo(tmp_path / "map.tif"))[..., 0]
+    assert len(np.unique(seen)) > 200
+
+
+def test_same_letters_stored_in_two_ways(photos, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    for file in (photos / "caf\u00e9.jpg", other / "cafe\u0301.jpg"):
+        Image.new("RGB", (W, H), PHOTO).save(file)
+    assert run(photos, other, "-p", "dog") == 0
+    names = [unicodedata.normalize("NFC", p["marked"]) for p in results()["photos"]]
+    assert len(set(names)) == 4

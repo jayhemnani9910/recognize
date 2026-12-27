@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -235,13 +236,15 @@ class Results:
     def name_for(self, photo):
         """A file name for this photo's outputs that no other photo uses."""
         used = {
-            Path(p["marked"]).stem.lower() for p in self.data["photos"] if "marked" in p
+            same_name(Path(p["marked"]).stem)
+            for p in self.data["photos"]
+            if "marked" in p
         }
         # File systems stop at 255 bytes, and the names get a number and an ending.
         stem = readable(photo.stem).replace("\\", "_")
         stem = stem.encode()[:200].decode(errors="ignore")
         name, n = stem, 1
-        while name.lower() in used:
+        while same_name(name) in used:
             n += 1
             name = f"{stem}-{n}"
         return name
@@ -352,6 +355,11 @@ def readable(path):
     return os.fsencode(path).decode("utf-8", "backslashreplace")
 
 
+def same_name(name):
+    """Equal for names that Windows or macOS treats as one file."""
+    return unicodedata.normalize("NFC", name).lower()
+
+
 def stamp(file):
     """Changes when the file changes."""
     info = file.stat()
@@ -393,22 +401,27 @@ def list_photos(paths):
 def open_photo(path):
     with Image.open(path, formats=FORMATS) as img:
         img.load()
+        profile = img.info.get("icc_profile")
         # Phones save photos sideways with a tag that says how to turn them.
         turn = TURNS.get(img.getexif().get(0x0112))
         if img.mode[0] in "IF":
             # 16-bit and float greyscale: convert() would turn it all white.
-            values = np.nan_to_num(np.asarray(img, dtype=np.float32))
+            values = np.asarray(img, dtype=np.float32)
             low, high = values.min(), values.max()
-            values = (values - low) / max(high - low, 1e-9) * 255
-            img = Image.fromarray(values.astype(np.uint8))
+            if img.mode == "F":
+                # Measured data often marks holes with a huge number, infinity or NaN.
+                real = values[np.isfinite(values)]
+                low, high = np.percentile(real, (0.1, 99.9)) if real.size else (0, 1)
+            values = np.nan_to_num((values - low) / max(high - low, 1e-9)).clip(0, 1)
+            img = Image.fromarray((values * 255).astype(np.uint8))
         if img.has_transparency_data:
             # See-through parts can hide any color. Show them white.
             img = img.convert("RGBA")
             img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img)
-        if img.mode != "RGB":
-            # The color profile only fits the colors before convert().
-            img.info.pop("icc_profile", None)
         img = img.convert("RGB")
+        # A profile for print or grey colors no longer fits after convert().
+        fits = profile and profile[16:20] == b"RGB "
+        img.info["icc_profile"] = profile if fits else None
         return img if turn is None else img.transpose(turn)
 
 
@@ -492,7 +505,7 @@ def run(args):
             total += len(record["matches"])
             seen = {m["word"] for m in record["matches"]}
             near = [
-                f"{word} {best:.2f}"
+                f"{word} {int(best * 100 + 0.001) / 100:.2f}"  # never rounded up to the threshold
                 for word, best in detector.best.items()
                 if word not in seen and best >= 0.1
             ]

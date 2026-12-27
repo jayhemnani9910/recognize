@@ -5,7 +5,8 @@
 You need Python 3.10 or newer.
 
 ```
-git clone https://github.com/jayhemnani9910/recognize && cd recognize
+git clone https://github.com/jayhemnani9910/recognize
+cd recognize
 pip install -e . pytest ruff==0.17.7
 ```
 
