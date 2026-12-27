@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recognize"
+version = "0.2.0"
+description = "Find things in photos by name with SAM 3: marked-up pictures, masks, scores and data"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "pillow>=10.1",
+    "torch",
+    "torchvision",
+    "transformers>=5.0",
+]
+
+[project.scripts]
+recognize = "recognize:main"
+
+[tool.setuptools]
+py-modules = ["recognize"]
