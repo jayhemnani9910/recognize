@@ -94,6 +94,9 @@ class Detector:
         if info["missing_keys"]:
             # transformers fills these with random numbers, and the results are random too.
             raise Stop(f"{model} is not a complete SAM 3 model.")
+        if len(self.processor.tokenizer) < self.model.vocab_size:
+            # transformers makes an empty tokenizer then, and all words look the same.
+            raise OSError("tokenizer.json is missing")
 
     def find(self, img, words, threshold):
         """Yield (word, score, box, mask) for each match, best first per word."""
@@ -150,7 +153,7 @@ class Marker:
         img = Image.fromarray(self.pixels)
         draw = ImageDraw.Draw(img)
         # Lines and text grow with the photo, so they stay readable.
-        size = max(img.size)
+        size = min(max(img.size), 4 * min(img.size))
         line = max(1, round(size / 500))
         font = ImageFont.load_default(max(10, size / 60))
         right, bottom = img.width - 1, img.height - 1
@@ -417,7 +420,10 @@ def open_photo(path):
     with Image.open(path, formats=FORMATS) as img:
         if img.format == "TIFF" and path.suffix.lower() not in PHOTO_TYPES:
             # Camera raw files look like TIFF, and only their tiny preview would be read.
-            raise ValueError("camera raw files don't work, export it as JPG or TIFF")
+            raise ValueError(
+                "looks like a camera raw file, export it as JPG. "
+                "If it is a normal TIFF, rename it to .tif"
+            )
         img.load()
         profile = img.info.get("icc_profile")
         # Phones save photos sideways with a tag that says how to turn them.

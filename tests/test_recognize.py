@@ -28,6 +28,8 @@ class Inputs(dict):
 
 
 class FakeProcessor:
+    tokenizer = "words"
+
     @classmethod
     def from_pretrained(cls, name, **options):
         return cls()
@@ -43,6 +45,7 @@ class FakeModel:
     loads = 0
     photos = 0
     missing = ()
+    vocab_size = 5
 
     @classmethod
     def from_pretrained(cls, name, **options):
@@ -929,3 +932,31 @@ def test_camera_raw_file_is_refused(photos, tmp_path):
     data = by_name(results())
     assert "export it as JPG" in data["DSC_1.NEF"]["error"]
     assert "matches" in data["a.jpg"]
+
+
+def test_missing_tokenizer_is_fetched_or_refused(photos, monkeypatch, capsys):
+    tried = []
+
+    class Processor(FakeProcessor):
+        @classmethod
+        def from_pretrained(cls, name, **options):
+            tried.append(options)
+            made = cls()
+            here = options.get("local_files_only")
+            made.tokenizer = "" if here or name == "folder" else "words"
+            return made
+
+    monkeypatch.setattr(sys.modules["transformers"], "Sam3Processor", Processor)
+    assert run(photos, "-p", "dog") == 0
+    assert tried == [{"local_files_only": True}, {}]
+    assert run(photos, "-p", "dog", "--model", "folder", "-o", "other") == 2
+    assert "tokenizer.json is missing" in capsys.readouterr().err
+
+
+def test_label_fits_on_a_long_screenshot():
+    marker = recognize.Marker(Image.new("RGB", (1080, 20000), "black"))
+    marker.add(np.zeros((20000, 1080), bool), [0, 5000, 500, 6000], "1 red car 0.91")
+    pixels = np.array(marker.picture())
+    label = (pixels[4000:4999] == recognize.COLORS[0]).all(-1)
+    assert label.any()
+    assert not label[:, -1].any()

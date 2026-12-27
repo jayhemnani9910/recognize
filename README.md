@@ -108,7 +108,7 @@ Starting up takes about 10 seconds, once per run. After that a 1500 px photo tak
 
 ## The sam3 scripts
 
-`run_sam3_image.py` and `viz_sam3_image.py` do the same for one photo through Meta's own [sam3](https://github.com/facebookresearch/sam3) package, a git submodule pinned at `84cc43b`. They need an NVIDIA GPU, Python 3.12 and a PyTorch older than 2.16:
+`run_sam3_image.py` and `viz_sam3_image.py` do the same for one JPG or PNG photo through Meta's own [sam3](https://github.com/facebookresearch/sam3) package, a git submodule pinned at `84cc43b`. They need an NVIDIA GPU, Python 3.12 and a PyTorch older than 2.16:
 
 ```
 git submodule update --init
