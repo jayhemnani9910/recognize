@@ -442,6 +442,9 @@ def test_a_changed_results_file_cannot_delete_outside_the_folder(photos, tmp_pat
     assert run(photos, "-p", "dog") == 2
     file.write_text(good.replace('"photos":', '"unfinished": "../x", "photos":', 1))
     assert run(photos, "-p", "dog") == 2
+    bad = '"leftover": ["marked/../../photos/b.png"], "photos":'
+    file.write_text(good.replace('"photos":', bad, 1))
+    assert run(photos, "-p", "dog") == 2
     assert (photos / "b.png").exists()
 
 
@@ -874,3 +877,46 @@ def test_photo_changed_while_it_is_read_is_done_again(photos, monkeypatch):
     monkeypatch.setattr(recognize, "open_photo", real)
     assert run(photos / "a.jpg", "-p", "dog") == 0
     assert FakeModel.photos == 2
+
+
+@pytest.mark.parametrize("place", ["from_pretrained", "get_vision_features"])
+@pytest.mark.parametrize(
+    "text, advice",
+    [
+        ("CUDA out of memory.", "--device cpu"),
+        ("CUDA error: out of memory", "--device cpu"),
+        ("DefaultCPUAllocator: not enough memory: you tried", "Close other programs"),
+        (
+            "DefaultCPUAllocator: can't allocate memory: you tried",
+            "Close other programs",
+        ),
+    ],
+)
+def test_full_memory_is_explained(photos, monkeypatch, capsys, place, text, advice):
+    def full(*args, **options):
+        raise RuntimeError(text)
+
+    monkeypatch.setattr(FakeModel, place, full)
+    assert run(photos, "-p", "dog") == 1
+    assert advice in capsys.readouterr().err
+
+
+def test_stop_while_old_files_go_leaves_nothing_behind(photos, tmp_path, monkeypatch):
+    assert run(photos, "-p", "dog") == 0
+    out = tmp_path / "recognize-out"
+    (out / "masks" / "a_9.png").write_text("mine")
+    Image.new("RGB", (W + 2, H), PHOTO).save(photos / "a.jpg")
+    real = Path.unlink
+
+    def stop(self, **options):
+        real(self, **options)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "unlink", stop)
+    assert run(photos, "-p", "dog") == 130
+    monkeypatch.setattr(Path, "unlink", real)
+    assert run(photos, "-p", "dog") == 0
+    listed = {p["marked"] for p in results()["photos"]}
+    listed |= {m["mask"] for p in results()["photos"] for m in p["matches"]}
+    on_disk = {f.relative_to(out).as_posix() for f in out.glob("m*/*")}
+    assert on_disk - listed == {"masks/a_9.png"}

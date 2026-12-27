@@ -76,7 +76,7 @@ class Detector:
         except (Stop, MemoryError):
             raise
         except Exception as error:
-            if "memory" in str(error):
+            if isinstance(error, RuntimeError) and "memory" in str(error):
                 raise
             if "gated" in str(error):
                 raise Stop(
@@ -187,6 +187,8 @@ class Results:
         if self.file.exists():
             self.data = self.load(settings)
             self.clear(self.data.pop("unfinished", None))
+            for path in self.data.pop("leftover", []):
+                (folder / path).unlink(missing_ok=True)
         elif (folder / "results.csv").exists() or any(
             (folder / sub).is_dir() and any((folder / sub).iterdir())
             for sub in ("marked", "masks")
@@ -212,7 +214,7 @@ class Results:
             data = json.loads(self.file.read_text(encoding="utf-8"))
             old = {key: data[key] for key in settings}
             paths = {path for p in data["photos"] for path in files_of(p)}
-            paths.add(f"marked/{data.get('unfinished')}")
+            paths.update(data.get("leftover", []), [f"marked/{data.get('unfinished')}"])
             for p in data["photos"]:
                 p["photo"], "error" in p or (p["marked"], p["modified"], p["bytes"])
                 [[m[key] for key in MATCH_KEYS] for m in p.get("matches", [])]
@@ -268,6 +270,7 @@ class Results:
             name = self.name_for(photo)
         # If the run stops halfway through this photo, the next one clears its files.
         self.data["unfinished"] = name
+        self.data["leftover"] = sorted(files_of(old or {}))
         self.save()
         for path in ours:
             path.unlink(missing_ok=True)
@@ -290,6 +293,7 @@ class Results:
     def add(self, record):
         self.data["photos"].append(record)
         self.data.pop("unfinished", None)
+        self.data.pop("leftover", None)
         self.photos[record["photo"]] = record
         if "marked" in record:
             self.names.add(same_name(Path(record["marked"]).stem))
@@ -425,10 +429,15 @@ def open_photo(path):
                 hole = np.float32(str(hole).strip("\0 "))
             except ValueError:
                 hole = np.nan
-            holes = np.array([-9999, -32768, -(2**31), hole], dtype=np.float32)
-            real = values[(abs(values) < 1e30) & ~np.isin(values, holes)]
-            ends = (0.1, 99.9) if img.mode == "F" else (0, 100)
-            low, high = np.percentile(real, ends) if real.size else (0, 1)
+            real = values[abs(values) < 1e30]
+            for number in (-9999, -32768, -(2**31), hole):
+                real = real[real != number]
+            if not real.size:
+                low, high = 0, 1
+            elif img.mode == "F":
+                low, high = np.percentile(real, (0.1, 99.9))
+            else:
+                low, high = real.min(), real.max()
             values = np.nan_to_num((values - low) / max(high - low, 1e-9)).clip(0, 1)
             img = Image.fromarray((values * 255).astype(np.uint8))
         if img.has_transparency_data:
@@ -593,13 +602,15 @@ def main(argv=None):
         return 1
     except (MemoryError, RuntimeError) as error:
         text = str(error)
-        if "CUDA out of memory" in text:
+        if "CUDA" in text and "out of memory" in text:
             print(
                 "recognize: not enough free GPU memory, SAM 3 needs about 5 GB. "
                 "Close other programs that use the GPU, or add --device cpu.",
                 file=sys.stderr,
             )
-        elif isinstance(error, MemoryError) or "allocate memory" in text:
+        elif isinstance(error, MemoryError) or re.search(
+            "allocate memory|not enough memory", text
+        ):
             print(
                 "recognize: not enough memory, SAM 3 needs about 5 GB. "
                 "Close other programs and give the same command again.",

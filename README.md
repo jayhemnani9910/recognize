@@ -98,7 +98,7 @@ recognize-out/
 - When a word finds nothing but came close, its best score is shown, like `0 found (under the threshold: shoes 0.39)`. Another word or a lower `-t` can help.
 - A photo with no match has an empty `matches`. A photo that can't be read has an `error` instead, and the rest still run.
 
-Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. Photos you delete or move keep their old results, so start with a new folder after that. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder.
+Results are saved after every photo. If a run stops, give the same command again and it goes on from there. New and changed photos are picked up the same way. Photos you delete or move keep their old results, so start with a new folder after that. A folder holds one set of prompts, threshold and model: another set needs another `-o` folder. Keep your own files out of `marked/` and `masks/`.
 
 The exit code is 0 when every photo was processed, 1 when some could not be read or the run broke off (full disk, full memory, an output folder that can't be written), 2 when the command, the folder or the model is wrong, and 130 when you stop it.
 
