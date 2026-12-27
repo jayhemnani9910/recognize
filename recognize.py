@@ -82,7 +82,8 @@ class Detector:
             if "gated" in str(error).replace("private or gated", ""):
                 raise Stop(
                     f"The {model} weights are gated. Ask for access at "
-                    f"https://huggingface.co/{model}, then run: hf auth login"
+                    f"https://huggingface.co/{model}, then run: hf auth login\n"
+                    f"Hugging Face says: {error}"
                 ) from error
             raise Stop(
                 f"Can't load the model {model}: {error}\n"
