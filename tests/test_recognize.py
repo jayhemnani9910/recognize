@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+import subprocess
 import sys
 import types
 import unicodedata
@@ -987,3 +988,52 @@ def test_several_folders_without_photos(photos, tmp_path, capsys):
     (tmp_path / "y").mkdir()
     assert run("x", "y", "-p", "dog") == 2
     assert "any of these folders" in capsys.readouterr().err
+
+
+def test_photos_on_both_sides_of_the_prompt(photos, capsys):
+    assert run("photos/a.jpg", "-p", "dog", "photos/b.png") == 0
+    assert list(by_name(results())) == ["a.jpg", "b.png"]
+    assert run("photos", "-p", "red", "car") == 2
+    assert "No such photo or folder: car" in capsys.readouterr().err
+
+
+def test_star_with_the_photo_folder_as_output(photos, monkeypatch):
+    monkeypatch.chdir(photos)
+    for _ in range(2):
+        assert run(*sorted(os.listdir()), "-p", "dog", "-o", ".") == 0
+    assert list(by_name(results("."))) == ["a.jpg", "b.png"]
+
+
+def test_first_run_without_internet(photos, monkeypatch, capsys):
+    def load(name, **options):
+        raise OSError("Can't load image processor")
+
+    monkeypatch.setattr(FakeProcessor, "from_pretrained", load)
+    assert run(photos, "-p", "dog") == 2
+    assert "needs the internet" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows closes pipes in its own way")
+def test_closed_pipe_is_quiet(tmp_path):
+    (tmp_path / "x").mkdir()
+    Image.new("RGB", (W, H)).save(tmp_path / "x" / "a.jpg")
+    (tmp_path / "x" / "b.jpg").write_text("broken")
+    (tmp_path / "y").mkdir()
+    code = "import sys, recognize; sys.exit(recognize.main(sys.argv[1:]))"
+    read, write = os.pipe()
+    os.close(read)
+    done = subprocess.run(
+        [sys.executable, "-c", code, "x", "y", "-p", "dog"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(Path(recognize.__file__).parent)},
+        stdout=write,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    os.close(write)
+    assert (done.returncode, done.stderr) == (1, b"")
+
+
+def test_list_in_one_prompt_gets_a_hint(photos, capsys):
+    assert run(photos, "-p", "dog, cat") == 0
+    assert "give each its own -p" in capsys.readouterr().out

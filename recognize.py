@@ -83,7 +83,10 @@ class Detector:
                     f"The {model} weights are gated. Ask for access at "
                     f"https://huggingface.co/{model}, then run: hf auth login"
                 ) from error
-            raise Stop(f"Can't load the model {model}: {error}") from error
+            raise Stop(
+                f"Can't load the model {model}: {error}\n"
+                "Check the --model name. The first run also needs the internet."
+            ) from error
         self.model.to(self.device).eval()
 
     def load(self, transformers, model, **options):
@@ -507,8 +510,14 @@ def run(args):
     for text in (*words, args.model):
         if readable(text) != text:
             raise Stop(f"Some letters can't be read: {readable(text)}")
-    photos = list_photos(args.photos)
     folder = Path(args.out).expanduser()
+    paths = args.photos
+    if len(paths) > 1:
+        # photos/* with the same folder as output also names what we wrote there.
+        ours = ("marked", "masks", "results.json", "results.csv")
+        ours = {(folder / name).resolve() for name in ours}
+        paths = [p for p in paths if Path(p).resolve() not in ours]
+    photos = list_photos(paths)
     for sub in ("marked", "masks"):
         if any(p.parent == (folder / sub).resolve() for p in photos):
             raise Stop(
@@ -520,6 +529,12 @@ def run(args):
     todo = [p for p in photos if not results.done(p)]
     if len(todo) < len(photos):
         say(f"{len(photos) - len(todo)} photos already done in {folder}")
+
+    for word in words:
+        if "," in word:
+            say(
+                f'"{word}" is one prompt. To find several things, give each its own -p.'
+            )
 
     detector = None
     failed = total = 0
@@ -601,7 +616,7 @@ def main(argv=None):
     parser.add_argument(
         "--model", default="facebook/sam3", help="Hugging Face id or local folder"
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)
     for stream in (sys.stdout, sys.stderr):
         # A file name the terminal can't show must not end the run.
         stream.reconfigure(errors="replace")
@@ -610,6 +625,10 @@ def main(argv=None):
     except Stop as stop:
         say(f"recognize: {stop}", sys.stderr)
         return 2
+    except BrokenPipeError:
+        # recognize ... | head: nobody reads on. Python would complain again at the end.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
     except OSError as error:
         # A full disk, a folder we may not write to.
         say(f"recognize: {error}", sys.stderr)
